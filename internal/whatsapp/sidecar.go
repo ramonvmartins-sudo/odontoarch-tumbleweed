@@ -133,15 +133,20 @@ func (s *sidecar) runLoop(ctx context.Context) {
 		}
 		s.mu.Unlock()
 
-		if err := s.runOnce(ctx); err != nil {
-			log.Printf("whatsapp: sidecar encerrou com erro: %v", err)
-		}
+		err := s.runOnce(ctx)
 
+		// Parada pedida pelo app (stop() mata o processo ao fechar, ou o
+		// contexto foi cancelado): o "exit status 1" que vem daí é esperado
+		// e não vai para o log como erro.
 		s.mu.Lock()
 		stopped := s.stopped
 		s.mu.Unlock()
-		if stopped {
+		if stopped || ctx.Err() != nil {
 			return
+		}
+
+		if err != nil {
+			log.Printf("whatsapp: sidecar encerrou com erro: %v", err)
 		}
 
 		log.Printf("whatsapp: reiniciando sidecar em 3s")
