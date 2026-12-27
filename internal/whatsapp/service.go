@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -27,6 +28,12 @@ type Service struct {
 	appointments *appointments.Service
 	mediaDir     string
 	sc           *sidecar
+
+	// Último status de conexão registrado no log. Sem número conectado o
+	// sidecar reenvia "disconnected" a cada poucos segundos; o log só
+	// registra quando o status muda.
+	statusMu       sync.Mutex
+	lastLoggedConn string
 }
 
 func NewService(
