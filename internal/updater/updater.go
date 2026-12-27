@@ -263,7 +263,10 @@ func (s *Service) buildAndInstall(ctx context.Context, rel release, buildLogPath
 		return err
 	}
 
-	args := []string{"build", "-clean", "-trimpath",
+	// -skipbindings: gerar bindings executa o app, que tenta abrir a porta
+	// 8420 — ocupada pelo próprio app aberto, que é quem roda este build.
+	// O frontend não usa os bindings Go (só wailsjs/runtime, versionado).
+	args := []string{"build", "-clean", "-trimpath", "-skipbindings",
 		"-ldflags", fmt.Sprintf("-X odontoarch/internal/updater.Version=%s", rel.TagName)}
 	if runtime.GOOS == "linux" && hasWebkit41(env) {
 		args = append(args, "-tags", "webkit2_41")

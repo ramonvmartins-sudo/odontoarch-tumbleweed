@@ -67,6 +67,15 @@ func main() {
 		return
 	}
 
+	// Geração de bindings (wails build): o Wails executa este binário só
+	// para ler as structs ligadas ao frontend (nenhuma, neste app). Sai antes
+	// de abrir banco, porta 8420, log ou restauração de backup: a atualização
+	// automática roda o build com o app aberto, e a porta estaria ocupada.
+	if bindingsBuild {
+		_ = wails.Run(&options.App{Title: "OdontoArch"})
+		return
+	}
+
 	// Log em arquivo numa pasta fixa (ver internal/applog) — antes de tudo,
 	// para que qualquer erro de inicialização já fique registrado.
 	applog.Setup(updater.Version)

@@ -134,7 +134,7 @@ else
     curl -fsSL "https://api.github.com/repos/$REPO/tarball/$VERSAO" | tar -xz -C "$BUILD_DIR" --strip-components=1
 fi
 
-( cd "$BUILD_DIR" && wails build -clean -trimpath -tags webkit2_41 \
+( cd "$BUILD_DIR" && wails build -clean -trimpath -skipbindings -tags webkit2_41 \
     -ldflags "-X odontoarch/internal/updater.Version=${VERSAO}" )
 
 NEW_BIN="$BUILD_DIR/build/bin/odontoarch"
