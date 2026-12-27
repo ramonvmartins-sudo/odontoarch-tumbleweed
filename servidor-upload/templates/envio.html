@@ -1,0 +1,51 @@
+{{template "head" .}}
+<div class="topo">
+  <h1>Envio de exames para {{.Consultorio}}</h1>
+  <form method="post" action="/sair" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit" class="sec">Sair</button>
+  </form>
+</div>
+
+<div class="cartao">
+  <form method="post" action="/enviar" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Nome completo do paciente
+      <input type="text" name="nome" required minlength="3" maxlength="200" autocomplete="off">
+    </label>
+    <label>Data de nascimento
+      <input type="date" name="nascimento" required min="1900-01-01" max="{{.Hoje}}">
+    </label>
+    <label>Arquivos (PDF, JPEG, PNG ou GIF; até {{.LimiteMB}} MB no total)
+      <input type="file" name="arquivos" multiple required accept=".pdf,.jpg,.jpeg,.png,.gif,application/pdf,image/jpeg,image/png,image/gif">
+    </label>
+    <p class="dica">Use o nome e a data de nascimento exatamente como no cadastro do paciente no consultório.</p>
+    {{if .Erro}}<p class="erro">{{.Erro}}</p>{{end}}
+    {{if .Ok}}<p class="ok">{{.Ok}}</p>{{end}}
+    <button type="submit">Enviar</button>
+  </form>
+</div>
+
+<h2>Aguardando o consultório baixar</h2>
+{{if .Envios}}
+<table>
+  <tr><th>Paciente</th><th>Nascimento</th><th>Arquivo</th><th>Enviado em</th><th></th></tr>
+  {{range .Envios}}
+  <tr>
+    <td>{{.Nome}}</td>
+    <td>{{dataBR .Nascimento}}</td>
+    <td>{{.Arquivo}} <span class="dica">({{tamanho .Tamanho}})</span></td>
+    <td>{{horaBR .EnviadoEm}}</td>
+    <td>
+      <form method="post" action="/excluir/{{.ID}}" class="inline">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button type="submit" class="sec">Excluir</button>
+      </form>
+    </td>
+  </tr>
+  {{end}}
+</table>
+{{else}}
+<p class="dica">Nenhum envio pendente. Depois que o consultório baixa e confirma, o envio sai desta lista.</p>
+{{end}}
+{{template "foot" .}}

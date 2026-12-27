@@ -1,0 +1,15 @@
+{{template "head" .}}
+<h1>Envio de exames para {{.Consultorio}}</h1>
+<div class="cartao">
+  <form method="post" action="/entrar">
+    <label>Usuário
+      <input type="text" name="usuario" autocomplete="username" required autofocus>
+    </label>
+    <label>Senha
+      <input type="password" name="senha" autocomplete="current-password" required>
+    </label>
+    {{if .Erro}}<p class="erro">{{.Erro}}</p>{{end}}
+    <button type="submit">Entrar</button>
+  </form>
+</div>
+{{template "foot" .}}

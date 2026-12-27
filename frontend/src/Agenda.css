@@ -1,0 +1,311 @@
+.agenda-page {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 1.5rem;
+    text-align: left;
+    color: #e5e7eb;
+}
+
+.agenda-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin-bottom: 1rem;
+}
+
+.agenda-view-switch {
+    display: flex;
+    border: 1px solid #445;
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.agenda-view-switch button {
+    padding: 0.4rem 0.8rem;
+    border: none;
+    background: #1b2636;
+    color: #cbd5e1;
+    cursor: pointer;
+}
+
+.agenda-view-switch button.active {
+    background: #3b82f6;
+    color: #fff;
+}
+
+.agenda-nav {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex: 1;
+}
+
+.agenda-nav button {
+    padding: 0.4rem 0.7rem;
+    border-radius: 6px;
+    border: none;
+    background: #374151;
+    color: #fff;
+    cursor: pointer;
+}
+
+.agenda-ref-label {
+    margin-left: 0.5rem;
+    color: #cbd5e1;
+    text-transform: capitalize;
+}
+
+.status-badge {
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    white-space: nowrap;
+}
+
+.status-agendada { background: #1e3a8a; color: #bfdbfe; }
+.status-confirmada { background: #14532d; color: #bbf7d0; }
+.status-faltou { background: #7f1d1d; color: #fecaca; }
+.status-concluida { background: #374151; color: #d1d5db; }
+.status-cancelada { background: #451a03; color: #fed7aa; }
+.status-pending { background: #713f12; color: #fde68a; }
+
+/* Eventos importados do CalDAV ainda sem paciente vinculado — mesma forma
+   dos blocos normais, mas com borda tracejada para diferenciar à primeira
+   vista. */
+.day-list-pending,
+.day-slot-pending,
+.week-appt-pending,
+.month-appt-pending {
+    border: 1px dashed #d97706;
+}
+
+.day-list {
+    list-style: none;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.day-list li {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.6rem 0.8rem;
+    background: #1e293b;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.day-list li:hover {
+    background: #263349;
+}
+
+.day-list-time {
+    font-variant-numeric: tabular-nums;
+    color: #93c5fd;
+    min-width: 100px;
+}
+
+.day-list-patient {
+    flex: 1;
+}
+
+.agenda-form-meta {
+    color: #94a3b8;
+    font-size: 0.85rem;
+    margin: -0.25rem 0 0.5rem;
+}
+
+.day-outside {
+    margin-bottom: 1rem;
+}
+
+.day-outside h4 {
+    color: #94a3b8;
+    font-size: 0.8rem;
+    margin: 0 0 0.4rem;
+    text-transform: uppercase;
+}
+
+.day-grid {
+    list-style: none;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.day-slot {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.35rem 0.8rem;
+    background: #1e293b;
+    border-radius: 6px;
+}
+
+.day-slot-time {
+    font-variant-numeric: tabular-nums;
+    color: #93c5fd;
+    min-width: 60px;
+}
+
+.day-slot-body {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.day-slot-appt {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: #263349;
+    border-radius: 6px;
+    padding: 0.3rem 0.6rem;
+    cursor: pointer;
+}
+
+.day-slot-appt:hover {
+    background: #2c3b56;
+}
+
+.day-slot-add {
+    background: transparent;
+    border: 1px dashed #445;
+    border-radius: 6px;
+    color: #94a3b8;
+    cursor: pointer;
+    padding: 0.3rem 0.6rem;
+    flex: 1;
+    text-align: left;
+}
+
+.day-slot-add:hover {
+    border-color: #3b82f6;
+    color: #93c5fd;
+}
+
+.day-slot-add-more {
+    background: transparent;
+    border: 1px dashed #445;
+    border-radius: 6px;
+    color: #94a3b8;
+    cursor: pointer;
+    padding: 0.2rem 0.5rem;
+}
+
+.week-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 0.5rem;
+}
+
+.week-day-col {
+    background: #1e293b;
+    border-radius: 8px;
+    padding: 0.5rem;
+    min-height: 160px;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.week-day-header {
+    display: flex;
+    justify-content: space-between;
+    cursor: pointer;
+    padding-bottom: 0.3rem;
+    border-bottom: 1px solid #334155;
+    margin-bottom: 0.3rem;
+}
+
+.week-day-name {
+    text-transform: capitalize;
+    color: #94a3b8;
+    font-size: 0.8rem;
+}
+
+.week-day-number {
+    font-weight: 600;
+}
+
+.week-appt {
+    background: #263349;
+    border-radius: 4px;
+    padding: 0.2rem 0.4rem;
+    font-size: 0.78rem;
+    cursor: pointer;
+}
+
+.week-appt span {
+    color: #93c5fd;
+    margin-right: 0.3rem;
+}
+
+.week-day-add {
+    margin-top: auto;
+    background: transparent;
+    border: 1px dashed #445;
+    border-radius: 4px;
+    color: #94a3b8;
+    cursor: pointer;
+    padding: 0.2rem;
+}
+
+.month-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 0.3rem;
+}
+
+.month-weekday-label {
+    text-align: center;
+    text-transform: capitalize;
+    color: #94a3b8;
+    font-size: 0.8rem;
+    padding-bottom: 0.3rem;
+}
+
+.month-cell {
+    background: #1e293b;
+    border-radius: 6px;
+    min-height: 90px;
+    padding: 0.35rem;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.month-cell:hover {
+    background: #263349;
+}
+
+.month-cell-outside {
+    opacity: 0.35;
+}
+
+.month-cell-number {
+    font-size: 0.85rem;
+    color: #cbd5e1;
+}
+
+.month-appt {
+    font-size: 0.7rem;
+    background: #263349;
+    border-radius: 3px;
+    padding: 0.1rem 0.25rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.month-appt-more {
+    font-size: 0.7rem;
+    color: #94a3b8;
+}

@@ -1,0 +1,132 @@
+#App {
+    min-height: 100vh;
+    color: #fff;
+    background: #1b2636;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+}
+
+.app-header {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    padding: 0.75rem 1.5rem;
+    border-bottom: 1px solid #2f3b4d;
+    flex-wrap: wrap;
+}
+
+.app-header h1 {
+    font-size: 1.2rem;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.app-logo {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+}
+
+.app-nav {
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    flex: 1;
+}
+
+.nav-btn {
+    padding: 0.4rem 0.8rem;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: #cbd5e1;
+    cursor: pointer;
+    font-size: 0.9rem;
+}
+
+.nav-btn:hover:not(:disabled) {
+    background: #2f3b4d;
+}
+
+.nav-btn.active {
+    background: #3b82f6;
+    color: #fff;
+}
+
+.nav-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.nav-unread-badge {
+    display: inline-block;
+    margin-left: 0.35rem;
+    background: #ef4444;
+    color: #fff;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    padding: 0.05rem 0.4rem;
+}
+
+.app-header-user {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.9rem;
+    color: #cbd5e1;
+}
+
+main {
+    flex: 1;
+}
+
+.module-placeholder {
+    text-align: center;
+    margin-top: 4rem;
+    color: #94a3b8;
+}
+
+.app-footer {
+    text-align: center;
+    padding: 0.5rem;
+    font-size: 0.8rem;
+    color: #64748b;
+    border-top: 1px solid #2f3b4d;
+}
+
+.backup-btn {
+    padding: 0.4rem 0.9rem;
+    border-radius: 6px;
+    border: none;
+    background: #374151;
+    color: #fff;
+    cursor: pointer;
+    text-decoration: none;
+    font-size: 0.9rem;
+}
+
+.backup-btn:hover {
+    background: #4b5563;
+}
+
+.app-header-error {
+    color: #f87171;
+    font-size: 0.85rem;
+    margin: 0.3rem 1.5rem 0;
+}
+
+.logout-btn {
+    padding: 0.4rem 0.9rem;
+    border-radius: 6px;
+    border: none;
+    background: #374151;
+    color: #fff;
+    cursor: pointer;
+}
+
+.logout-btn:hover {
+    background: #4b5563;
+}

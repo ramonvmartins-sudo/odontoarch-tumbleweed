@@ -1,0 +1,90 @@
+.configuracoes-page {
+    max-width: 480px;
+    margin: 0 auto;
+    padding: 1.5rem;
+    text-align: left;
+    color: #e5e7eb;
+}
+
+.configuracoes-hint {
+    color: #94a3b8;
+    font-size: 0.85rem;
+    margin-bottom: 1rem;
+}
+
+.configuracoes-form {
+    background: #1e293b;
+    border-radius: 8px;
+    padding: 1.25rem;
+}
+
+.configuracoes-success {
+    color: #86efac;
+    font-size: 0.85rem;
+}
+
+.configuracoes-form label.configuracoes-checkbox {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.configuracoes-checkbox input {
+    width: auto;
+}
+
+.configuracoes-procedure-products {
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid #334155;
+}
+
+.configuracoes-procedure-products h3 {
+    margin: 0 0 0.5rem;
+    font-size: 1rem;
+}
+
+.configuracoes-logo {
+    margin-bottom: 1.5rem;
+}
+
+.configuracoes-logo-preview {
+    display: block;
+    max-width: 240px;
+    max-height: 120px;
+    margin-bottom: 0.75rem;
+    background: #fff;
+    border-radius: 6px;
+    padding: 0.5rem;
+}
+
+.configuracoes-whatsapp {
+    margin-bottom: 1.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+}
+
+.configuracoes-whatsapp-qr {
+    width: 220px;
+    height: 220px;
+    background: #fff;
+    border-radius: 8px;
+    padding: 0.5rem;
+}
+
+.configuracoes-danger-zone {
+    border: 1px solid #7f1d1d;
+    background: rgba(127, 29, 29, 0.12);
+    border-radius: 8px;
+    padding: 1rem 1.25rem;
+    margin-bottom: 1.5rem;
+}
+
+.configuracoes-restore-done {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.6rem;
+}

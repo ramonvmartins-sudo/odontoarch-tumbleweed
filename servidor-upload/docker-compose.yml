@@ -1,0 +1,41 @@
+# Servidor de upload remoto do OdontoArch: a página da clínica de radiologia
+# + Postgres. Copie .env.exemplo para .env e preencha antes de subir.
+#
+# O app escuta só dentro da rede do Docker (porta 8080 do contêiner). O HTTPS
+# fica por conta de um proxy reverso (nginx, Caddy...) na frente dele; veja
+# servidor-upload/README.md.
+name: odontoarch-upload
+
+services:
+  db:
+    image: postgres:16
+    container_name: odontoarch-upload-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: odontoarch_upload
+      POSTGRES_USER: odontoarch_upload
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+    volumes:
+      - ./dados/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U odontoarch_upload -d odontoarch_upload"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    image: odontoarch-upload:local
+    container_name: odontoarch-upload
+    restart: unless-stopped
+    user: "${APP_UID_GID:-65534:65534}"
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://odontoarch_upload:${POSTGRES_PASSWORD}@db:5432/odontoarch_upload?sslmode=disable
+      STORAGE_DIR: /dados/arquivos
+      LISTEN_ADDR: ":8080"
+    volumes:
+      - ./dados/arquivos:/dados/arquivos

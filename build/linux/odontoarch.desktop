@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OdontoArch
+Comment=Gestão de consultório odontológico (uso local)
+Exec=odontoarch
+Icon=odontoarch
+Categories=Office;
+Terminal=false
+StartupWMClass=odontoarch

@@ -1,0 +1,68 @@
+.documentos-page {
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 1.5rem;
+    text-align: left;
+    color: #e5e7eb;
+}
+
+.documentos-upload {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 1.5rem;
+    background: #1e293b;
+    border-radius: 8px;
+    padding: 1rem;
+}
+
+.documentos-upload input[type="file"] {
+    color: #cbd5e1;
+}
+
+.documentos-upload select {
+    padding: 0.4rem 0.6rem;
+    border-radius: 6px;
+    border: 1px solid #445;
+    background: #0f172a;
+    color: #fff;
+}
+
+.documentos-phase-group {
+    margin-bottom: 1.5rem;
+}
+
+.documentos-phase-group h3 {
+    margin: 0 0 0.5rem;
+    color: #cbd5e1;
+    font-size: 0.95rem;
+}
+
+.documentos-preview-cell {
+    width: 48px;
+}
+
+.documentos-thumb {
+    width: 40px;
+    height: 40px;
+    object-fit: cover;
+    border-radius: 4px;
+    display: block;
+}
+
+.documentos-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    font-size: 1.3rem;
+}
+
+.patients-actions a {
+    text-decoration: none;
+}
+
+.patients-actions button {
+    margin-right: 0.3rem;
+}

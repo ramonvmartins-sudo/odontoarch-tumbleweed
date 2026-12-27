@@ -1,0 +1,51 @@
+.floating-agenda {
+    position: fixed;
+    z-index: 500;
+    width: 820px;
+    max-width: calc(100vw - 2rem);
+    background: #1e293b;
+    border: 1px solid #2f3b4d;
+    border-radius: 10px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.floating-agenda-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.6rem 1rem;
+    background: #263449;
+    border-bottom: 1px solid #2f3b4d;
+    color: #e5e7eb;
+    font-weight: 600;
+    cursor: grab;
+    user-select: none;
+}
+
+.floating-agenda-header:active {
+    cursor: grabbing;
+}
+
+.floating-agenda-close {
+    background: transparent;
+    border: none;
+    color: #cbd5e1;
+    font-size: 1.3rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0.1rem 0.4rem;
+    border-radius: 4px;
+}
+
+.floating-agenda-close:hover {
+    background: #374151;
+    color: #fff;
+}
+
+.floating-agenda-body {
+    max-height: 70vh;
+    overflow-y: auto;
+}

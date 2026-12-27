@@ -1,0 +1,34 @@
+{
+  "name": "odontoarch-whatsapp-sidecar",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sidecar local (WhatsApp via Baileys) embutido no OdontoArch. Não é um serviço público — escuta só em 127.0.0.1 e é iniciado como subprocesso pelo backend Go.",
+  "type": "commonjs",
+  "main": "dist/bundle.js",
+  "scripts": {
+    "build:bundle": "esbuild src/index.ts --bundle --platform=node --target=node20 --outfile=dist/bundle.js",
+    "build:binary": "node build-binary.js",
+    "build": "npm run build:bundle && npm run build:binary",
+    "dev": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "@hapi/boom": "^10.0.1",
+    "@whiskeysockets/baileys": "^6.7.9",
+    "pino": "^9.4.0",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@types/qrcode": "^1.5.5",
+    "@yao-pkg/pkg": "^5.16.0",
+    "esbuild": "^0.24.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  },
+  "allowScripts": {
+    "@whiskeysockets/baileys@6.7.24": true,
+    "esbuild@0.24.2": true,
+    "esbuild@0.28.2": true,
+    "protobufjs@7.6.5": true
+  }
+}

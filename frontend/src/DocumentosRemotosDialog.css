@@ -1,0 +1,52 @@
+.remote-docs-modal {
+    max-width: 640px;
+}
+
+.remote-docs-list {
+    list-style: none;
+    padding: 0;
+    margin: 0.5rem 0 1rem;
+    max-height: 320px;
+    overflow-y: auto;
+}
+
+.remote-docs-list li {
+    padding: 0.4rem 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.remote-docs-list li label,
+.remote-docs-list li {
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.remote-docs-patient {
+    font-weight: 600;
+}
+
+.remote-docs-file {
+    opacity: 0.8;
+}
+
+.remote-docs-ok {
+    margin-left: auto;
+    font-size: 0.85em;
+    color: #4caf50;
+}
+
+.remote-docs-reason {
+    font-size: 0.85em;
+    color: #e0a030;
+    width: 100%;
+}
+
+.update-banner {
+    background: #2e7d32;
+    color: #fff;
+    padding: 0.4rem 1rem;
+    text-align: center;
+    font-size: 0.95em;
+}

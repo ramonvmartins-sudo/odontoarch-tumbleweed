@@ -1,0 +1,39 @@
+.patient-picker {
+    position: relative;
+}
+
+.patient-picker input {
+    width: 100%;
+    padding: 0.5rem;
+    border-radius: 6px;
+    border: 1px solid #445;
+    background: #0f172a;
+    color: #fff;
+    box-sizing: border-box;
+}
+
+.patient-picker-results {
+    position: absolute;
+    z-index: 10;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: #1e293b;
+    border: 1px solid #445;
+    border-radius: 6px;
+    margin-top: 0.2rem;
+    max-height: 200px;
+    overflow-y: auto;
+    list-style: none;
+    padding: 0.2rem 0;
+}
+
+.patient-picker-results li {
+    padding: 0.5rem 0.75rem;
+    cursor: pointer;
+    color: #e5e7eb;
+}
+
+.patient-picker-results li:hover {
+    background: #334155;
+}

@@ -1,0 +1,77 @@
+.recall-page {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 1.5rem;
+    text-align: left;
+    color: #e5e7eb;
+}
+
+.recall-columns {
+    display: flex;
+    gap: 1.5rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.5rem;
+}
+
+.recall-types-box, .recall-new-box {
+    flex: 1;
+    min-width: 300px;
+    background: #1e293b;
+    border-radius: 8px;
+    padding: 1rem;
+}
+
+.recall-types-box h3, .recall-new-box h3 {
+    margin-top: 0;
+}
+
+.recall-types-list {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.recall-types-list li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.85rem;
+}
+
+.recall-type-form, .recall-new-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.recall-type-form input, .recall-new-form select, .recall-new-form input {
+    padding: 0.5rem;
+    border-radius: 6px;
+    border: 1px solid #445;
+    background: #0f172a;
+    color: #fff;
+}
+
+.recall-days-filter {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.85rem;
+    color: #94a3b8;
+}
+
+.recall-days-filter input {
+    width: 60px;
+    padding: 0.3rem;
+    border-radius: 6px;
+    border: 1px solid #445;
+    background: #0f172a;
+    color: #fff;
+}
+
+.recall-overdue {
+    color: #f87171;
+}

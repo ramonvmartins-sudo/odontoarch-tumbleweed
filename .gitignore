@@ -1,0 +1,16 @@
+build/bin
+build/appimage
+build/appimage-tools
+node_modules
+frontend/dist
+frontend/package.json.md5
+.claude/
+
+# Android companion app — separate project, not published in this repo yet
+android/
+
+# Reference material, not source
+referencias/
+
+# Distribution zips built for the Windows build process — not source
+*.zip

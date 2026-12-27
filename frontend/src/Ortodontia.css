@@ -1,0 +1,85 @@
+.ortodontia-page {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 1.5rem;
+    text-align: left;
+    color: #e5e7eb;
+}
+
+.ortodontia-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.75rem;
+}
+
+.ortodontia-section-header h3 {
+    margin: 0;
+}
+
+.ortodontia-treatments {
+    margin-bottom: 2rem;
+}
+
+.ortodontia-treatment-list {
+    list-style: none;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.ortodontia-treatment {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.6rem 0.9rem;
+    background: #1e293b;
+    border-radius: 8px;
+    cursor: pointer;
+    border: 2px solid transparent;
+}
+
+.ortodontia-treatment.active {
+    border-color: #3b82f6;
+}
+
+.ortodontia-treatment:hover {
+    background: #263349;
+}
+
+.ortodontia-treatment-meta {
+    color: #94a3b8;
+    font-size: 0.8rem;
+    margin-top: 0.2rem;
+}
+
+.ortodontia-treatment select {
+    padding: 0.3rem 0.5rem;
+    border-radius: 6px;
+    border: 1px solid #445;
+    background: #0f172a;
+    color: #fff;
+}
+
+.ortodontia-visits {
+    margin-bottom: 1.5rem;
+}
+
+.ortodontia-confirmation {
+    color: #86efac;
+    font-size: 0.85rem;
+    margin-bottom: 0.5rem;
+}
+
+.ortodontia-hints {
+    color: #94a3b8;
+    font-size: 0.8rem;
+    border-top: 1px solid #334155;
+    padding-top: 0.75rem;
+}
+
+.ortodontia-hints p {
+    margin: 0.2rem 0;
+}
