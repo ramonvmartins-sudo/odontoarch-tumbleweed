@@ -36,6 +36,18 @@ type webhookEvent struct {
 // HandleWebhook processa o corpo bruto de POST /api/whatsapp/webhook. A
 // validação de origem (loopback + token) é responsabilidade do handler HTTP
 // (internal/httpapi) — aqui só interpretamos o evento.
+// logConnectionStatus registra o status de conexão só quando ele muda (ver
+// Service.lastLoggedConn).
+func (s *Service) logConnectionStatus(status string) {
+	s.statusMu.Lock()
+	changed := status != s.lastLoggedConn
+	s.lastLoggedConn = status
+	s.statusMu.Unlock()
+	if changed {
+		log.Printf("whatsapp: status de conexão -> %s", status)
+	}
+}
+
 func (s *Service) HandleWebhook(body []byte) error {
 	var event webhookEvent
 	if err := json.Unmarshal(body, &event); err != nil {
@@ -44,7 +56,7 @@ func (s *Service) HandleWebhook(body []byte) error {
 
 	switch event.Type {
 	case "connection":
-		log.Printf("whatsapp: status de conexão -> %s", event.Status)
+		s.logConnectionStatus(event.Status)
 		return nil
 	case "message.in":
 		return s.handleIncomingMessage(event)
