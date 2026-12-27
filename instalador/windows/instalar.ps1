@@ -8,9 +8,16 @@
 #
 # Uso (normalmente pelo instalar.bat, que pede permissão de administrador):
 #   powershell -ExecutionPolicy Bypass -File instalar.ps1 [-Versao v1.2.0] [-Fonte C:\pasta\do\codigo]
+#
+# Binários prontos: se houver um odontoarch.exe ao lado deste script (é o
+# caso do OdontoArch-Setup.exe), ou com -Binarios <pasta>, ele instala as
+# mesmas ferramentas mas não compila: copia odontoarch.exe,
+# odontoarch-whatsapp-sidecar.exe e odontoarch.ico dessa pasta. A versão
+# vem do versao.txt da mesma pasta.
 param(
     [string]$Versao = "",
-    [string]$Fonte = ""
+    [string]$Fonte = "",
+    [string]$Binarios = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -25,6 +32,14 @@ $Tools = Join-Path $Raiz "ferramentas"
 $ToolsBin = Join-Path $Tools "bin"
 $LogDir = Join-Path $Raiz "logs"
 $BuildDir = Join-Path $Raiz "instalacao"
+# Toolchain do Go usado pelo wails build (aqui e na atualização automática).
+# O Go 1.27 quebra a geração de bindings do Wails v2.13; "+auto" ainda deixa
+# o Go subir de versão se um go.mod futuro pedir uma mais nova.
+$GoToolchain = "go1.25.7+auto"
+
+if (-not $Binarios -and -not $Fonte -and (Test-Path (Join-Path $PSScriptRoot "odontoarch.exe"))) {
+    $Binarios = $PSScriptRoot
+}
 
 # --- administrador ------------------------------------------------------------
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -32,7 +47,10 @@ if (-not $isAdmin) {
     $argsList = @("-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"")
     if ($Versao) { $argsList += @("-Versao", $Versao) }
     if ($Fonte) { $argsList += @("-Fonte", "`"$Fonte`"") }
-    Start-Process powershell -Verb RunAs -ArgumentList $argsList
+    if ($Binarios) { $argsList += @("-Binarios", "`"$Binarios`"") }
+    # -Wait: o OdontoArch-Setup.exe apaga a pasta temporária quando este
+    # processo termina, e o processo elevado ainda precisa dela.
+    Start-Process powershell -Verb RunAs -Wait -ArgumentList $argsList
     exit
 }
 
@@ -87,7 +105,10 @@ try {
         }
         Atualizar-Path
     }
-    & go version
+    [Environment]::SetEnvironmentVariable("GOTOOLCHAIN", $GoToolchain, "Machine")
+    $env:GOTOOLCHAIN = $GoToolchain
+    & go version   # já baixa o toolchain agora, não na primeira atualização
+    if ($LASTEXITCODE -ne 0) { throw "go não funcionou (toolchain $GoToolchain)" }
 
     # --- 2. Node.js -----------------------------------------------------------
     Passo "2/5 Node.js"
@@ -123,6 +144,15 @@ try {
     & (Join-Path $ToolsBin "wails.exe") version
 
     # --- 5. baixar, compilar e instalar ---------------------------------------
+    if ($Binarios) {
+    Passo "5/5 Instalando o OdontoArch (binários prontos)"
+    $vf = Join-Path $Binarios "versao.txt"
+    if (-not $Versao -and (Test-Path $vf)) { $Versao = (Get-Content $vf -TotalCount 1).Trim() }
+    if (-not $Versao) { $Versao = "dev" }
+    $newBin = Join-Path $Binarios "odontoarch.exe"
+    $newSidecar = Join-Path $Binarios "odontoarch-whatsapp-sidecar.exe"
+    $newIcon = Join-Path $Binarios "odontoarch.ico"
+    } else {
     Passo "5/5 Compilando o OdontoArch"
     if (Test-Path $BuildDir) { Remove-Item $BuildDir -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $BuildDir | Out-Null
@@ -155,6 +185,8 @@ try {
 
     $newBin = Join-Path $BuildDir "build\bin\odontoarch.exe"
     $newSidecar = Join-Path $BuildDir "whatsapp-sidecar\dist\odontoarch-whatsapp-sidecar.exe"
+    $newIcon = Join-Path $BuildDir "build\windows\icon.ico"
+    }
     if (-not (Test-Path $newBin)) { throw "a compilação não gerou odontoarch.exe" }
 
     Get-Process odontoarch, odontoarch-whatsapp-sidecar -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -164,7 +196,7 @@ try {
     } else {
         Write-Host "AVISO: o sidecar do WhatsApp não foi gerado; a tela de Mensagens ficará desligada."
     }
-    Copy-Item (Join-Path $BuildDir "build\windows\icon.ico") (Join-Path $AppDir "odontoarch.ico") -Force
+    Copy-Item $newIcon (Join-Path $AppDir "odontoarch.ico") -Force
 
     $shell = New-Object -ComObject WScript.Shell
     $atalhos = @(
