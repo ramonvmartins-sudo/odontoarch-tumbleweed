@@ -157,6 +157,7 @@ func (s *sidecar) runOnce(ctx context.Context) error {
 		"--webhook-url", s.webhookURL,
 		"--webhook-token", s.token,
 	)
+	hideWindow(cmd)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

@@ -78,6 +78,15 @@ func (w *dailyWriter) Write(p []byte) (int, error) {
 	return w.file.Write(p)
 }
 
+// bestEffort escreve em w mas sempre informa sucesso, para que uma saída
+// que não existe (stderr de app GUI) não interrompa o io.MultiWriter.
+type bestEffort struct{ w io.Writer }
+
+func (b bestEffort) Write(p []byte) (int, error) {
+	_, _ = b.w.Write(p)
+	return len(p), nil
+}
+
 var (
 	setupOnce sync.Once
 	logDir    string
@@ -100,7 +109,10 @@ func Setup(version string) {
 		}
 		logDir = dir
 		writer = &dailyWriter{dir: dir}
-		log.SetOutput(io.MultiWriter(os.Stderr, writer))
+		// O arquivo vem primeiro e o stderr ignora erro: no Windows o app é
+		// GUI e não tem stderr, e o io.MultiWriter para no primeiro writer
+		// que falha — com o stderr na frente, nada chegava ao arquivo.
+		log.SetOutput(io.MultiWriter(writer, bestEffort{os.Stderr}))
 		removeOld(dir)
 		log.Printf("==== OdontoArch %s iniciando (%s/%s, pid %d) ====", version, runtime.GOOS, runtime.GOARCH, os.Getpid())
 	})

@@ -179,7 +179,7 @@ try {
 
     Push-Location $BuildDir
     try {
-        & (Join-Path $ToolsBin "wails.exe") build -clean -trimpath -ldflags "-X odontoarch/internal/updater.Version=$Versao"
+        & (Join-Path $ToolsBin "wails.exe") build -clean -trimpath -skipbindings -ldflags "-X odontoarch/internal/updater.Version=$Versao"
         if ($LASTEXITCODE -ne 0) { throw "a compilação falhou (veja o log acima)" }
     } finally { Pop-Location }
 
