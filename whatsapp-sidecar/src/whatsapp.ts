@@ -5,7 +5,9 @@ import makeWASocket, {
     Browsers,
     DisconnectReason,
     downloadMediaMessage,
+    fetchLatestWaWebVersion,
     useMultiFileAuthState,
+    WAVersion,
     WAMessage,
     WASocket,
 } from '@whiskeysockets/baileys';
@@ -48,6 +50,11 @@ export class WhatsAppManager {
     private qrDataUrl: string | null = null;
     private connectedPhone: string | null = null;
     private loggedOut = false;
+    // Versão do WhatsApp Web anunciada na conexão. A que vem embutida no
+    // Baileys envelhece e o WhatsApp passa a recusar a conexão com 405 (sem
+    // QR); por isso a atual é lida em web.whatsapp.com ao conectar.
+    private waVersion: WAVersion | null = null;
+    private lastCloseCode: number | undefined | null = null;
 
     constructor(config: Config) {
         this.config = config;
@@ -66,8 +73,19 @@ export class WhatsAppManager {
     async start(): Promise<void> {
         const {state, saveCreds} = await useMultiFileAuthState(this.config.sessionDir);
 
+        if (!this.waVersion) {
+            const latest = await fetchLatestWaWebVersion({timeout: 10_000});
+            if (latest.isLatest) {
+                this.waVersion = latest.version;
+                console.log(`versão do WhatsApp Web: ${latest.version.join('.')}`);
+            } else {
+                console.error(`não consegui obter a versão do WhatsApp Web, usando a do Baileys (${latest.version.join('.')})`);
+            }
+        }
+
         const sock = makeWASocket({
             auth: state,
+            ...(this.waVersion ? {version: this.waVersion} : {}),
             logger: this.logger,
             browser: Browsers.appropriate('OdontoArch'),
             printQRInTerminal: false,
@@ -111,6 +129,7 @@ export class WhatsAppManager {
         if (connection === 'open') {
             this.status = 'connected';
             this.qrDataUrl = null;
+            this.lastCloseCode = null;
             const jid = this.sock?.user?.id ?? '';
             this.connectedPhone = jid ? jidToPhone(jid) : null;
             await postWebhook(this.config, {type: 'connection', status: 'connected', phone: this.connectedPhone ?? undefined});
@@ -125,8 +144,22 @@ export class WhatsAppManager {
             this.connectedPhone = null;
             await postWebhook(this.config, {type: 'connection', status: 'disconnected'});
 
+            // O motivo vai para o log do app (stdout do sidecar), uma vez por
+            // código seguido, para a próxima falha não ficar invisível.
+            if (statusCode !== this.lastCloseCode) {
+                console.error(`conexão com o WhatsApp fechou: ${statusCode ?? 'sem código'} ${boom?.message ?? ''}`.trim());
+                this.lastCloseCode = statusCode;
+            }
+            // 405: versão recusada. Busca a atual de novo na próxima tentativa.
+            if (statusCode === 405) {
+                this.waVersion = null;
+            }
+
             if (shouldReconnect) {
                 this.status = 'connecting';
+                // Pausa curta: sem ela, uma recusa vira um laço de reconexão
+                // a cada poucos segundos.
+                await new Promise((resolve) => setTimeout(resolve, statusCode === DisconnectReason.restartRequired ? 0 : 3_000));
                 await this.start();
             }
         }
