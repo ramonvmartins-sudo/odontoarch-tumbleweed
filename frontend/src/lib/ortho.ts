@@ -14,8 +14,11 @@ export interface OrthoVisit {
     procedureType: string;
     notes: string;
     nextVisitWeeks: number | null;
+    nextConduct: string;
     createdByName?: string;
     createdAt: string;
+    updatedByName?: string;
+    updatedAt?: string;
 }
 
 export interface OrthoTreatment {
@@ -38,7 +41,7 @@ export type OrthoTreatmentInput = Pick<OrthoTreatment, 'applianceType' | 'arch' 
     expectedEndDate?: string;
 };
 
-export type OrthoVisitInput = Pick<OrthoVisit, 'visitDate' | 'upperWire' | 'lowerWire' | 'procedureType' | 'notes' | 'nextVisitWeeks'>;
+export type OrthoVisitInput = Pick<OrthoVisit, 'visitDate' | 'upperWire' | 'lowerWire' | 'procedureType' | 'notes' | 'nextVisitWeeks' | 'nextConduct'>;
 
 export interface OrthoVisitCreateResponse {
     visit: OrthoVisit;
@@ -60,6 +63,10 @@ export const orthoApi = {
     createVisit: (treatmentId: string, input: OrthoVisitInput) =>
         apiRequest<OrthoVisitCreateResponse>(`/api/ortho-treatments/${treatmentId}/visits`, {
             method: 'POST', body: JSON.stringify(input),
+        }),
+    updateVisit: (visitId: string, input: OrthoVisitInput) =>
+        apiRequest<OrthoVisitCreateResponse>(`/api/ortho-visits/${visitId}`, {
+            method: 'PUT', body: JSON.stringify(input),
         }),
     removeVisit: (visitId: string) =>
         apiRequest<void>(`/api/ortho-visits/${visitId}`, {method: 'DELETE'}),

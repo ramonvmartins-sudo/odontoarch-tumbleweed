@@ -39,9 +39,13 @@ type OrthoVisit struct {
 	ProcedureType    string `json:"procedureType"`
 	Notes            string `json:"notes"`
 	NextVisitWeeks   *int   `json:"nextVisitWeeks"`
+	NextConduct      string `json:"nextConduct"` // conduta a realizar na próxima sessão
 	CreatedBy        string `json:"createdBy,omitempty"`
 	CreatedByName    string `json:"createdByName,omitempty"`
 	CreatedAt        string `json:"createdAt"`
+	UpdatedBy        string `json:"updatedBy,omitempty"`
+	UpdatedByName    string `json:"updatedByName,omitempty"`
+	UpdatedAt        string `json:"updatedAt,omitempty"`
 }
 
 var (
@@ -253,9 +257,11 @@ func (s *Service) DeleteTreatment(id string) error {
 
 const visitColumns = `v.id, v.ortho_treatment_id, COALESCE(v.appointment_id, ''), COALESCE(v.recall_id, ''),
 	v.visit_date, COALESCE(v.upper_wire, ''), COALESCE(v.lower_wire, ''), COALESCE(v.procedure_type, ''),
-	COALESCE(v.notes, ''), v.next_visit_weeks, COALESCE(v.created_by, ''), COALESCE(cu.username, ''), v.created_at`
+	COALESCE(v.notes, ''), v.next_visit_weeks, COALESCE(v.next_conduct, ''),
+	COALESCE(v.created_by, ''), COALESCE(cu.username, ''), v.created_at,
+	COALESCE(v.updated_by, ''), COALESCE(uu.username, ''), COALESCE(v.updated_at, '')`
 
-const visitJoins = ` LEFT JOIN users cu ON cu.id = v.created_by`
+const visitJoins = ` LEFT JOIN users cu ON cu.id = v.created_by LEFT JOIN users uu ON uu.id = v.updated_by`
 
 func (s *Service) CreateVisit(treatmentID string, v OrthoVisit) (OrthoVisit, error) {
 	if v.VisitDate == "" {
@@ -280,10 +286,10 @@ func (s *Service) CreateVisit(treatmentID string, v OrthoVisit) (OrthoVisit, err
 	}
 
 	_, err := s.db.Exec(
-		`INSERT INTO ortho_visits (id, ortho_treatment_id, appointment_id, recall_id, visit_date, upper_wire, lower_wire, procedure_type, notes, next_visit_weeks, created_by, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO ortho_visits (id, ortho_treatment_id, appointment_id, recall_id, visit_date, upper_wire, lower_wire, procedure_type, notes, next_visit_weeks, next_conduct, created_by, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		v.ID, v.OrthoTreatmentID, appointmentID, recallID, v.VisitDate, v.UpperWire, v.LowerWire,
-		v.ProcedureType, v.Notes, nextVisitWeeks, createdBy, v.CreatedAt,
+		v.ProcedureType, v.Notes, nextVisitWeeks, v.NextConduct, createdBy, v.CreatedAt,
 	)
 	if err != nil {
 		if isForeignKeyErr(err) {
@@ -294,10 +300,65 @@ func (s *Service) CreateVisit(treatmentID string, v OrthoVisit) (OrthoVisit, err
 	return v, nil
 }
 
+// GetVisit busca uma visita pelo id — usado pelo handler HTTP da errata
+// para saber o recall que a visita já tinha antes da correção.
+func (s *Service) GetVisit(id string) (OrthoVisit, error) {
+	rows, err := s.db.Query(`SELECT `+visitColumns+` FROM ortho_visits v`+visitJoins+` WHERE v.id = ?`, id)
+	if err != nil {
+		return OrthoVisit{}, fmt.Errorf("buscar visita ortodôntica: %w", err)
+	}
+	defer rows.Close()
+	visits, err := scanVisits(rows)
+	if err != nil {
+		return OrthoVisit{}, err
+	}
+	if len(visits) == 0 {
+		return OrthoVisit{}, ErrNotFound
+	}
+	return visits[0], nil
+}
+
+// UpdateVisit corrige uma visita já registrada (errata). Não mexe no
+// tratamento, no agendamento nem no recall vinculados: o recall é
+// reajustado pelo handler HTTP, que conhece o módulo de Recall.
+func (s *Service) UpdateVisit(id string, v OrthoVisit) (OrthoVisit, error) {
+	if v.VisitDate == "" {
+		return OrthoVisit{}, errors.New("data da visita é obrigatória")
+	}
+	var nextVisitWeeks, updatedBy interface{}
+	if v.NextVisitWeeks != nil {
+		nextVisitWeeks = *v.NextVisitWeeks
+	}
+	if v.UpdatedBy != "" {
+		updatedBy = v.UpdatedBy
+	}
+	updatedAt := time.Now().UTC().Format(time.RFC3339)
+
+	res, err := s.db.Exec(
+		`UPDATE ortho_visits SET visit_date = ?, upper_wire = ?, lower_wire = ?, procedure_type = ?, notes = ?,
+		                        next_visit_weeks = ?, next_conduct = ?, updated_by = ?, updated_at = ?
+		 WHERE id = ?`,
+		v.VisitDate, v.UpperWire, v.LowerWire, v.ProcedureType, v.Notes,
+		nextVisitWeeks, v.NextConduct, updatedBy, updatedAt, id,
+	)
+	if err != nil {
+		return OrthoVisit{}, fmt.Errorf("corrigir visita ortodôntica: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return OrthoVisit{}, ErrNotFound
+	}
+	return s.GetVisit(id)
+}
+
 // SetVisitRecall grava o recall criado automaticamente para a próxima
-// ativação, chamado pelo handler HTTP depois de CreateVisit.
+// ativação, chamado pelo handler HTTP depois de CreateVisit. Com recallID
+// vazio, desvincula o recall da visita.
 func (s *Service) SetVisitRecall(visitID, recallID string) error {
-	res, err := s.db.Exec(`UPDATE ortho_visits SET recall_id = ? WHERE id = ?`, recallID, visitID)
+	var recallArg interface{}
+	if recallID != "" {
+		recallArg = recallID
+	}
+	res, err := s.db.Exec(`UPDATE ortho_visits SET recall_id = ? WHERE id = ?`, recallArg, visitID)
 	if err != nil {
 		return fmt.Errorf("gravar recall da visita: %w", err)
 	}
@@ -330,8 +391,9 @@ func scanVisits(rows rowsScanner) ([]OrthoVisit, error) {
 		var v OrthoVisit
 		var nextVisitWeeks sql.NullInt64
 		if err := rows.Scan(&v.ID, &v.OrthoTreatmentID, &v.AppointmentID, &v.RecallID, &v.VisitDate,
-			&v.UpperWire, &v.LowerWire, &v.ProcedureType, &v.Notes, &nextVisitWeeks,
-			&v.CreatedBy, &v.CreatedByName, &v.CreatedAt); err != nil {
+			&v.UpperWire, &v.LowerWire, &v.ProcedureType, &v.Notes, &nextVisitWeeks, &v.NextConduct,
+			&v.CreatedBy, &v.CreatedByName, &v.CreatedAt,
+			&v.UpdatedBy, &v.UpdatedByName, &v.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("ler visita ortodôntica: %w", err)
 		}
 		if nextVisitWeeks.Valid {

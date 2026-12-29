@@ -187,6 +187,7 @@ func NewHandler(deps Deps) (http.Handler, error) {
 	h.mux.HandleFunc("PUT /api/ortho-treatments/{treatmentId}", h.requireAuth(h.handleOrthoTreatmentUpdate))
 	h.mux.HandleFunc("DELETE /api/ortho-treatments/{treatmentId}", h.requireAuth(h.handleOrthoTreatmentDelete))
 	h.mux.HandleFunc("POST /api/ortho-treatments/{treatmentId}/visits", h.requireAuth(h.handleOrthoVisitCreate))
+	h.mux.HandleFunc("PUT /api/ortho-visits/{visitId}", h.requireAuth(h.handleOrthoVisitUpdate))
 	h.mux.HandleFunc("DELETE /api/ortho-visits/{visitId}", h.requireAuth(h.handleOrthoVisitDelete))
 
 	h.mux.HandleFunc("GET /api/recall-types", h.requireAuth(h.handleRecallTypesList))

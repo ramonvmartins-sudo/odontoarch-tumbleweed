@@ -1,6 +1,6 @@
 import {useEffect, useState} from 'react';
 import {
-    orthoApi, OrthoTreatment, OrthoTreatmentInput, OrthoVisitInput,
+    orthoApi, OrthoTreatment, OrthoTreatmentInput, OrthoVisit, OrthoVisitInput,
     archLabels, orthoStatusLabels, OrthoArch, OrthoTreatmentStatus,
 } from './lib/ortho';
 import {formatDateOnlyBR} from './lib/dateUtils';
@@ -24,6 +24,16 @@ function nextVisitLabel(procedureType: string): string {
     return 'Próxima visita em quantas semanas (opcional)';
 }
 
+// Rótulo do campo de conduta — mesmo critério de nextVisitLabel.
+function nextConductLabel(procedureType: string): string {
+    if (procedureType === 'ativacao') return 'Conduta a realizar na próxima ativação (opcional)';
+    if (procedureType === 'manutencao') return 'Conduta a realizar na próxima manutenção (opcional)';
+    return 'Conduta a realizar na próxima visita (opcional)';
+}
+
+// Próxima ativação vem por padrão em um mês (4 semanas).
+const DEFAULT_NEXT_VISIT_WEEKS = 4;
+
 function today(): string {
     return new Date().toISOString().slice(0, 10);
 }
@@ -33,7 +43,18 @@ function emptyTreatmentForm(): OrthoTreatmentInput {
 }
 
 function emptyVisitForm(): OrthoVisitInput {
-    return {visitDate: today(), upperWire: '', lowerWire: '', procedureType: 'ativacao', notes: '', nextVisitWeeks: null};
+    return {
+        visitDate: today(), upperWire: '', lowerWire: '', procedureType: 'ativacao', notes: '',
+        nextVisitWeeks: DEFAULT_NEXT_VISIT_WEEKS, nextConduct: '',
+    };
+}
+
+function visitToForm(v: OrthoVisit): OrthoVisitInput {
+    return {
+        visitDate: v.visitDate, upperWire: v.upperWire, lowerWire: v.lowerWire,
+        procedureType: v.procedureType, notes: v.notes, nextVisitWeeks: v.nextVisitWeeks,
+        nextConduct: v.nextConduct ?? '',
+    };
 }
 
 interface ProntuarioOrtodontiaProps {
@@ -50,6 +71,8 @@ function ProntuarioOrtodontia({patient}: ProntuarioOrtodontiaProps) {
     const [savingTreatment, setSavingTreatment] = useState(false);
 
     const [visitForm, setVisitForm] = useState<OrthoVisitInput | null>(null);
+    // id da visita em correção (errata); null quando o formulário é de visita nova.
+    const [editingVisitId, setEditingVisitId] = useState<string | null>(null);
     const [savingVisit, setSavingVisit] = useState(false);
     const [visitConfirmation, setVisitConfirmation] = useState('');
 
@@ -98,19 +121,42 @@ function ProntuarioOrtodontia({patient}: ProntuarioOrtodontiaProps) {
         setSavingVisit(true);
         setError('');
         setVisitConfirmation('');
-        orthoApi.createVisit(selectedId, visitForm)
+        const editing = editingVisitId;
+        const request = editing
+            ? orthoApi.updateVisit(editing, visitForm)
+            : orthoApi.createVisit(selectedId, visitForm);
+        request
             .then(({recall}) => {
-                setVisitForm(null);
+                closeVisitForm();
                 load(patient.id);
                 if (recall) {
                     setVisitConfirmation(`Retorno agendado para ${formatDateOnlyBR(recall.dueDate)} (veja em Recall).`);
+                } else if (editing) {
+                    setVisitConfirmation('Visita corrigida.');
                 }
             })
             .catch((err) => setError(String(err.message ?? err)))
             .finally(() => setSavingVisit(false));
     }
 
+    function openNewVisit() {
+        setEditingVisitId(null);
+        setVisitForm(emptyVisitForm());
+    }
+
+    function openEditVisit(v: OrthoVisit) {
+        setEditingVisitId(v.id);
+        setVisitForm(visitToForm(v));
+    }
+
+    function closeVisitForm() {
+        setVisitForm(null);
+        setEditingVisitId(null);
+    }
+
     const selectedTreatment = treatments.find((t) => t.id === selectedId) ?? null;
+    // Visitas vêm da mais recente para a mais antiga: a primeira é a última feita.
+    const plannedConduct = !editingVisitId ? (selectedTreatment?.visits[0]?.nextConduct ?? '') : '';
 
     return (
         <div className="ortodontia-page">
@@ -158,7 +204,7 @@ function ProntuarioOrtodontia({patient}: ProntuarioOrtodontiaProps) {
                 <div className="ortodontia-visits">
                     <div className="ortodontia-section-header">
                         <h3>Visitas — {selectedTreatment.applianceType}</h3>
-                        <button className="btn-primary" onClick={() => setVisitForm(emptyVisitForm())}>+ Nova visita</button>
+                        <button className="btn-primary" onClick={openNewVisit}>+ Nova visita</button>
                     </div>
                     {visitConfirmation && <p className="ortodontia-confirmation">{visitConfirmation}</p>}
                     {selectedTreatment.visits.length === 0 ? (
@@ -174,6 +220,7 @@ function ProntuarioOrtodontia({patient}: ProntuarioOrtodontiaProps) {
                                     <th>Notas</th>
                                     <th>Próxima ativação</th>
                                     <th>Por</th>
+                                    <th></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -184,8 +231,18 @@ function ProntuarioOrtodontia({patient}: ProntuarioOrtodontiaProps) {
                                         <td>{v.lowerWire || '—'}</td>
                                         <td>{PROCEDURE_LABELS[v.procedureType] ?? (v.procedureType || '—')}</td>
                                         <td>{v.notes || '—'}</td>
-                                        <td>{v.nextVisitWeeks ? `${v.nextVisitWeeks} semanas` : '—'}</td>
-                                        <td>{v.createdByName || '—'}</td>
+                                        <td>{v.nextConduct || '—'}</td>
+                                        <td>
+                                            {v.createdByName || '—'}
+                                            {v.updatedAt && (
+                                                <div className="ortodontia-treatment-meta">
+                                                    Corrigido{v.updatedByName ? ` por ${v.updatedByName}` : ''}
+                                                </div>
+                                            )}
+                                        </td>
+                                        <td>
+                                            <button onClick={() => openEditVisit(v)}>Editar</button>
+                                        </td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -263,9 +320,14 @@ function ProntuarioOrtodontia({patient}: ProntuarioOrtodontiaProps) {
             )}
 
             {visitForm && (
-                <div className="patient-modal-backdrop" onClick={() => setVisitForm(null)}>
+                <div className="patient-modal-backdrop" onClick={closeVisitForm}>
                     <div className="patient-modal" onClick={(e) => e.stopPropagation()}>
-                        <h2>Nova visita</h2>
+                        <h2>{editingVisitId ? 'Editar visita' : 'Nova visita'}</h2>
+                        {plannedConduct && (
+                            <p className="ortodontia-planned-conduct">
+                                Conduta planejada na última visita: {plannedConduct}
+                            </p>
+                        )}
                         <form onSubmit={handleSaveVisit} className="patient-form">
                             <label>
                                 Data da visita
@@ -325,9 +387,17 @@ function ProntuarioOrtodontia({patient}: ProntuarioOrtodontiaProps) {
                                     placeholder="Ex: 5 — cria um retorno automático em Recall"
                                 />
                             </label>
+                            <label>
+                                {nextConductLabel(visitForm.procedureType)}
+                                <textarea
+                                    value={visitForm.nextConduct}
+                                    onChange={(e) => setVisitForm({...visitForm, nextConduct: e.target.value})}
+                                    placeholder="Ex: trocar o fio superior"
+                                />
+                            </label>
 
                             <div className="patient-form-actions">
-                                <button type="button" onClick={() => setVisitForm(null)}>Cancelar</button>
+                                <button type="button" onClick={closeVisitForm}>Cancelar</button>
                                 <button type="submit" className="btn-primary" disabled={savingVisit}>
                                     {savingVisit ? 'Salvando...' : 'Salvar'}
                                 </button>

@@ -178,6 +178,38 @@ func (s *Service) MarkDone(id, userID string) (Recall, error) {
 	return s.Create(patientID, recallTypeID, nextDueDate, userID)
 }
 
+// RescheduleIfPending muda a data de um recall que ainda não foi
+// concluído e diz se mudou. Recall já concluído fica como está. Devolve
+// ErrNotFound se o recall não existe mais.
+func (s *Service) RescheduleIfPending(id, dueDate string) (bool, error) {
+	var doneAt sql.NullString
+	err := s.db.QueryRow(`SELECT done_at FROM recalls WHERE id = ?`, id).Scan(&doneAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, fmt.Errorf("buscar recall: %w", err)
+	}
+	if doneAt.Valid && doneAt.String != "" {
+		return false, nil
+	}
+	if _, err := s.db.Exec(`UPDATE recalls SET due_date = ? WHERE id = ?`, dueDate, id); err != nil {
+		return false, fmt.Errorf("reagendar recall: %w", err)
+	}
+	return true, nil
+}
+
+// DeleteIfPending apaga o recall só se ele ainda não foi concluído e diz
+// se apagou.
+func (s *Service) DeleteIfPending(id string) (bool, error) {
+	res, err := s.db.Exec(`DELETE FROM recalls WHERE id = ? AND (done_at IS NULL OR done_at = '')`, id)
+	if err != nil {
+		return false, fmt.Errorf("excluir recall: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
 func (s *Service) Delete(id string) error {
 	res, err := s.db.Exec(`DELETE FROM recalls WHERE id = ?`, id)
 	if err != nil {
