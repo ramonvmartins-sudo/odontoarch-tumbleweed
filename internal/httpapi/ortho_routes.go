@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"odontoarch/internal/ortho"
+	"odontoarch/internal/recalls"
 )
 
 func (h *Handler) handleOrthoTreatmentsList(w http.ResponseWriter, r *http.Request) {
@@ -155,6 +156,101 @@ func (h *Handler) scheduleOrthoRecall(treatmentID string, visit ortho.OrthoVisit
 		return nil, err
 	}
 	return recall, nil
+}
+
+// handleOrthoVisitUpdate corrige uma visita já salva (errata) e mantém o
+// retorno automático em Recall de acordo com a correção: se a data da
+// visita ou as semanas mudaram, o retorno pendente muda de data; se as
+// semanas foram apagadas, o retorno pendente é apagado; se antes não havia
+// retorno e agora há semanas, ele é criado. Retorno já concluído não muda.
+func (h *Handler) handleOrthoVisitUpdate(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("visitId")
+	var body ortho.OrthoVisit
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "corpo da requisição inválido")
+		return
+	}
+
+	before, err := h.deps.Ortho.GetVisit(id)
+	if err != nil {
+		if errors.Is(err, ortho.ErrNotFound) {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	userID := userFromContext(r).ID
+	body.UpdatedBy = userID
+	visit, err := h.deps.Ortho.UpdateVisit(id, body)
+	if err != nil {
+		if errors.Is(err, ortho.ErrNotFound) {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	response := struct {
+		Visit  interface{} `json:"visit"`
+		Recall interface{} `json:"recall"`
+	}{Visit: visit}
+
+	// Como na criação, o recall é um extra: se essa parte falhar, a
+	// correção da visita já está salva e a resposta não vira erro.
+	if recall := h.syncOrthoRecall(before, visit, userID); recall != nil {
+		response.Recall = recall
+	}
+	if refreshed, err := h.deps.Ortho.GetVisit(id); err == nil {
+		response.Visit = refreshed
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+// syncOrthoRecall devolve o recall com data nova (criado ou reagendado),
+// ou nil se nada mudou de data.
+func (h *Handler) syncOrthoRecall(before, visit ortho.OrthoVisit, userID string) interface{} {
+	wantsRecall := visit.NextVisitWeeks != nil && *visit.NextVisitWeeks > 0
+
+	if before.RecallID != "" {
+		if !wantsRecall {
+			if deleted, err := h.deps.Recalls.DeleteIfPending(before.RecallID); err == nil && deleted {
+				_ = h.deps.Ortho.SetVisitRecall(visit.ID, "")
+			}
+			return nil
+		}
+		if before.VisitDate == visit.VisitDate && before.NextVisitWeeks != nil &&
+			*before.NextVisitWeeks == *visit.NextVisitWeeks {
+			return nil // a data do retorno não muda
+		}
+		visitDate, err := time.Parse("2006-01-02", visit.VisitDate)
+		if err != nil {
+			return nil
+		}
+		dueDate := visitDate.AddDate(0, 0, 7**visit.NextVisitWeeks).Format("2006-01-02")
+		changed, err := h.deps.Recalls.RescheduleIfPending(before.RecallID, dueDate)
+		if err == nil {
+			if changed {
+				return recalls.Recall{ID: before.RecallID, DueDate: dueDate}
+			}
+			return nil
+		}
+		if !errors.Is(err, recalls.ErrNotFound) {
+			return nil
+		}
+		// O recall foi apagado na tela de Recall: cria um novo abaixo.
+	}
+
+	if !wantsRecall {
+		return nil
+	}
+	recall, err := h.scheduleOrthoRecall(visit.OrthoTreatmentID, visit, userID)
+	if err != nil {
+		return nil
+	}
+	return recall
 }
 
 func (h *Handler) handleOrthoVisitDelete(w http.ResponseWriter, r *http.Request) {

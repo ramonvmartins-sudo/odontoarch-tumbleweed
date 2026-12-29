@@ -73,6 +73,15 @@
     margin-bottom: 0.5rem;
 }
 
+.ortodontia-planned-conduct {
+    font-size: 0.9rem;
+    margin: 0 0 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-left: 3px solid #38bdf8;
+    background: rgba(56, 189, 248, 0.12);
+    border-radius: 4px;
+}
+
 .ortodontia-hints {
     color: #94a3b8;
     font-size: 0.8rem;
