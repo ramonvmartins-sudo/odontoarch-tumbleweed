@@ -93,3 +93,33 @@ func (h *Handler) handleRemoteDocsConfirm(w http.ResponseWriter, r *http.Request
 	defer cancel()
 	writeJSON(w, http.StatusOK, h.deps.RemoteDocs.Confirm(ctx, body.RemoteIDs))
 }
+
+// --- biblioteca do WhatsApp (Baileys), botão em Configurações > WhatsApp ---
+
+func (h *Handler) handleWhatsAppLibStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, h.deps.Updater.LibStatus())
+}
+
+func (h *Handler) handleWhatsAppLibUpdate(w http.ResponseWriter, r *http.Request) {
+	if err := h.deps.Updater.StartLibUpdate(); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, updater.ErrBusy) {
+			status = http.StatusConflict
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, h.deps.Updater.LibStatus())
+}
+
+func (h *Handler) handleWhatsAppLibRollback(w http.ResponseWriter, r *http.Request) {
+	if err := h.deps.Updater.StartLibRollback(); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, updater.ErrBusy) {
+			status = http.StatusConflict
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, h.deps.Updater.LibStatus())
+}

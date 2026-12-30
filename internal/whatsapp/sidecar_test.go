@@ -371,3 +371,39 @@ func TestPostJSONRecusaViraSidecarError(t *testing.T) {
 		t.Fatalf("mensagem: %q", scErr.Message)
 	}
 }
+
+// Pausa para trocar o executável: derruba o sidecar, não sobe outro até
+// retomar, e retomar sobe na hora.
+func TestSidecarPausaERetoma(t *testing.T) {
+	buf := capturaLog(t)
+	s := sidecarFalso(t, "dorme")
+	done := rodaLoop(s)
+	esperaSubir(t, s, buf)
+
+	if err := s.pause(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(500 * time.Millisecond)
+	s.mu.Lock()
+	running := s.running
+	s.mu.Unlock()
+	if running {
+		t.Fatal("não deveria subir o sidecar em pausa")
+	}
+	s.resume()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		s.mu.Lock()
+		running = s.running
+		s.mu.Unlock()
+		if running {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("não subiu depois de retomar:\n%s", buf.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	s.stop()
+	esperaFim(t, done)
+}

@@ -19,6 +19,7 @@ import QRCode from 'qrcode';
 import {Config} from './config';
 import {jidToPhone, phoneToJid} from './phone';
 import {postWebhook} from './webhook';
+import {baileysVersion} from './version';
 
 export type ConnectionStatus = 'connecting' | 'qr' | 'connected' | 'disconnected';
 
@@ -95,7 +96,7 @@ export class WhatsAppManager {
     }
 
     getStatus() {
-        return {status: this.status, phone: this.connectedPhone, reason: this.reason ?? undefined};
+        return {status: this.status, phone: this.connectedPhone, reason: this.reason ?? undefined, baileysVersion};
     }
 
     getQr() {

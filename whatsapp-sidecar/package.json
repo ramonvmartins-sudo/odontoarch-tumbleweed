@@ -6,7 +6,7 @@
   "type": "commonjs",
   "main": "dist/bundle.js",
   "scripts": {
-    "build:bundle": "esbuild src/index.ts --bundle --platform=node --target=node20 --alias:baileys-core=./node_modules/baileys-core/dist/index.cjs --outfile=dist/bundle.js && node copy-wasm.js",
+    "build:bundle": "node build-bundle.js",
     "build:binary": "node build-binary.js",
     "build": "npm run build:bundle && npm run build:binary",
     "dev": "tsx src/index.ts"

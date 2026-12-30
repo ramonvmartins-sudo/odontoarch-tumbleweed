@@ -35,6 +35,8 @@ type ConnectionStatus struct {
 	// Reason explica por que não está conectado (vem do sidecar, ou do app
 	// quando o sidecar não responde).
 	Reason string `json:"reason,omitempty"`
+	// BaileysVersion é a versão da biblioteca do WhatsApp no sidecar.
+	BaileysVersion string `json:"baileysVersion,omitempty"`
 }
 
 var (
