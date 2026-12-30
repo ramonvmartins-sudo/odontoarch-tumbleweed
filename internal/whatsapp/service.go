@@ -66,6 +66,15 @@ func (s *Service) Stop() {
 	s.sc.stop()
 }
 
+// KillOrphanSidecars encerra sidecars do WhatsApp que sobraram de uma
+// execução do app que fechou de repente. O atualizador chama antes de
+// trocar os executáveis, porque um sidecar desses prende o .exe.old.
+func (s *Service) KillOrphanSidecars() {
+	if s.sc.available {
+		s.sc.killOrphanSidecars()
+	}
+}
+
 // WebhookToken é o segredo compartilhado que o sidecar inclui em todo
 // POST /api/whatsapp/webhook — o handler HTTP usa isso pra validar que a
 // chamada realmente veio do processo sidecar deste app.
