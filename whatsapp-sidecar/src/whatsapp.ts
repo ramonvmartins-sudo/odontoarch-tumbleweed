@@ -55,6 +55,12 @@ export class WhatsAppManager {
     // QR); por isso a atual é lida em web.whatsapp.com ao conectar.
     private waVersion: WAVersion | null = null;
     private lastCloseCode: number | undefined | null = null;
+    // Motivo da última queda, em português, para a tela de Configurações
+    // mostrar em vez de "Aguardando QR code..." sem explicação.
+    private reason: string | null = null;
+    // Sessões recusadas seguidas: evita apagar e recriar sem pausa se o
+    // WhatsApp recusar também a sessão nova.
+    private sessionResets = 0;
 
     constructor(config: Config) {
         this.config = config;
@@ -63,7 +69,7 @@ export class WhatsAppManager {
     }
 
     getStatus() {
-        return {status: this.status, phone: this.connectedPhone};
+        return {status: this.status, phone: this.connectedPhone, reason: this.reason ?? undefined};
     }
 
     getQr() {
@@ -122,6 +128,7 @@ export class WhatsAppManager {
 
         if (qr) {
             this.status = 'qr';
+            this.reason = null;
             this.qrDataUrl = await QRCode.toDataURL(qr);
             await postWebhook(this.config, {type: 'connection', status: 'qr', qr: this.qrDataUrl});
         }
@@ -130,6 +137,8 @@ export class WhatsAppManager {
             this.status = 'connected';
             this.qrDataUrl = null;
             this.lastCloseCode = null;
+            this.reason = null;
+            this.sessionResets = 0;
             const jid = this.sock?.user?.id ?? '';
             this.connectedPhone = jid ? jidToPhone(jid) : null;
             await postWebhook(this.config, {type: 'connection', status: 'connected', phone: this.connectedPhone ?? undefined});
@@ -138,7 +147,16 @@ export class WhatsAppManager {
         if (connection === 'close') {
             const boom = lastDisconnect?.error as Boom | undefined;
             const statusCode = boom?.output?.statusCode;
-            const shouldReconnect = !this.loggedOut && statusCode !== DisconnectReason.loggedOut;
+            // Sessão salva recusada pelo WhatsApp: 401 (aparelho desconectado
+            // no celular ou credenciais inválidas), 403 e 500 (sessão
+            // corrompida). Reconectar com ela não adianta e não gera QR; o
+            // caminho é apagar a sessão e começar de novo com um QR.
+            const sessionRejected =
+                !this.loggedOut &&
+                (statusCode === DisconnectReason.loggedOut ||
+                    statusCode === DisconnectReason.forbidden ||
+                    statusCode === DisconnectReason.badSession);
+            const shouldReconnect = !this.loggedOut && !sessionRejected;
 
             this.status = 'disconnected';
             this.connectedPhone = null;
@@ -153,6 +171,26 @@ export class WhatsAppManager {
             // 405: versão recusada. Busca a atual de novo na próxima tentativa.
             if (statusCode === 405) {
                 this.waVersion = null;
+            }
+            this.reason = describeClose(statusCode, boom?.message);
+
+            if (sessionRejected) {
+                this.sessionResets++;
+                console.error(`sessão do WhatsApp recusada (${statusCode}); apagando a sessão salva e gerando QR novo`);
+                this.reason = 'O WhatsApp recusou a sessão salva. Gerando um QR code novo...';
+                this.qrDataUrl = null;
+                try {
+                    this.sock?.end(undefined);
+                } catch {
+                    // a conexão já está fechada
+                }
+                fs.rmSync(this.config.sessionDir, {recursive: true, force: true});
+                fs.mkdirSync(this.config.sessionDir, {recursive: true});
+                this.status = 'connecting';
+                const pause = this.sessionResets > 1 ? Math.min(60_000, 5_000 * this.sessionResets) : 1_000;
+                await new Promise((resolve) => setTimeout(resolve, pause));
+                await this.start();
+                return;
             }
 
             if (shouldReconnect) {
@@ -276,6 +314,8 @@ export class WhatsAppManager {
 
     async logout(): Promise<void> {
         this.loggedOut = true;
+        this.reason = null;
+        this.sessionResets = 0;
         try {
             await this.sock?.logout();
         } catch (err) {
@@ -287,6 +327,24 @@ export class WhatsAppManager {
         this.qrDataUrl = null;
         this.loggedOut = false;
         await this.start();
+    }
+}
+
+// describeClose traduz o código de queda do Baileys para a tela.
+function describeClose(statusCode: number | undefined, message: string | undefined): string {
+    switch (statusCode) {
+        case DisconnectReason.loggedOut:
+            return 'O aparelho foi desconectado pelo celular.';
+        case DisconnectReason.connectionReplaced:
+            return 'A conexão foi aberta em outro lugar com a mesma sessão.';
+        case DisconnectReason.connectionLost: // mesmo código de timedOut (408)
+            return 'Sem conexão com o WhatsApp (internet?). Tentando de novo...';
+        case DisconnectReason.restartRequired:
+            return 'Reconectando...';
+        case 405:
+            return 'O WhatsApp recusou a versão do app. Tentando de novo com a versão atual...';
+        default:
+            return `A conexão com o WhatsApp caiu (${statusCode ?? 'sem código'}${message ? `: ${message}` : ''}). Tentando de novo...`;
     }
 }
 

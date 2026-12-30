@@ -77,6 +77,7 @@ function Configuracoes() {
     const [waQr, setWaQr] = useState<string | null>(null);
     const [waError, setWaError] = useState('');
     const [waLoggingOut, setWaLoggingOut] = useState(false);
+    const [waRestarting, setWaRestarting] = useState(false);
 
     const [reminderSettings, setReminderSettings] = useState<ReminderSettings | null>(null);
     const [reminderSaving, setReminderSaving] = useState(false);
@@ -110,18 +111,29 @@ function Configuracoes() {
     }, []);
 
     function loadWhatsAppStatus() {
-        whatsappApi.status().then(setWaStatus).catch(() => {});
-        whatsappApi.qr().then((r) => setWaQr(r.qr)).catch(() => {});
+        whatsappApi.status()
+            .then(setWaStatus)
+            .catch((err) => setWaStatus({status: 'offline', reason: String(err.message ?? err)}));
+        whatsappApi.qr().then((r) => setWaQr(r.qr)).catch(() => setWaQr(null));
     }
 
-    function handleWhatsAppLogout() {
-        if (!confirm('Desconectar o WhatsApp? Será preciso escanear o QR code novamente para reconectar.')) return;
+    function handleWhatsAppReset() {
+        if (!confirm('Desconectar o WhatsApp e gerar um QR code novo? Será preciso escanear o QR code no celular para reconectar.')) return;
         setWaLoggingOut(true);
         setWaError('');
-        whatsappApi.logout()
+        whatsappApi.resetSession()
             .then(loadWhatsAppStatus)
             .catch((err) => setWaError(String(err.message ?? err)))
             .finally(() => setWaLoggingOut(false));
+    }
+
+    function handleWhatsAppRestart() {
+        setWaRestarting(true);
+        setWaError('');
+        whatsappApi.restart()
+            .then(loadWhatsAppStatus)
+            .catch((err) => setWaError(String(err.message ?? err)))
+            .finally(() => setWaRestarting(false));
     }
 
     function handleSaveReminder(e: React.FormEvent) {
@@ -720,12 +732,7 @@ function Configuracoes() {
             </p>
             <div className="configuracoes-whatsapp">
                 {waStatus?.status === 'connected' && (
-                    <>
-                        <p className="configuracoes-success">Conectado como {waStatus.phone}.</p>
-                        <button className="btn-danger" onClick={handleWhatsAppLogout} disabled={waLoggingOut}>
-                            {waLoggingOut ? 'Desconectando...' : 'Desconectar'}
-                        </button>
-                    </>
+                    <p className="configuracoes-success">Conectado como {waStatus.phone}.</p>
                 )}
                 {waStatus?.status === 'qr' && waQr && (
                     <>
@@ -735,12 +742,33 @@ function Configuracoes() {
                         <img src={waQr} alt="QR code do WhatsApp" className="configuracoes-whatsapp-qr" />
                     </>
                 )}
-                {waStatus?.status === 'connecting' && <p className="configuracoes-hint">Conectando...</p>}
-                {waStatus?.status === 'disconnected' && <p className="configuracoes-hint">Aguardando QR code...</p>}
+                {waStatus?.status === 'qr' && !waQr && <p className="configuracoes-hint">Gerando QR code...</p>}
+                {waStatus?.status === 'connecting' && (
+                    <p className="configuracoes-hint">{waStatus.reason ?? 'Conectando...'}</p>
+                )}
+                {waStatus?.status === 'disconnected' && (
+                    <p className="patients-error">
+                        Desconectado. {waStatus.reason ?? 'Use Desconectar e gerar novo QR para conectar de novo.'}
+                    </p>
+                )}
+                {waStatus?.status === 'offline' && (
+                    <p className="patients-error">{waStatus.reason ?? 'O serviço do WhatsApp não respondeu.'}</p>
+                )}
+                {waStatus === null && <p className="configuracoes-hint">Verificando o WhatsApp...</p>}
                 {waStatus?.status === 'unavailable' && (
                     <p className="patients-error">
                         WhatsApp indisponível nesta instalação — o componente de conexão não foi encontrado.
                     </p>
+                )}
+                {waStatus && waStatus.status !== 'unavailable' && (
+                    <div className="configuracoes-whatsapp-acoes">
+                        <button onClick={handleWhatsAppRestart} disabled={waRestarting || waLoggingOut}>
+                            {waRestarting ? 'Reiniciando...' : 'Reiniciar serviço'}
+                        </button>
+                        <button className="btn-danger" onClick={handleWhatsAppReset} disabled={waLoggingOut || waRestarting}>
+                            {waLoggingOut ? 'Desconectando...' : 'Desconectar e gerar novo QR'}
+                        </button>
+                    </div>
                 )}
                 {waError && <p className="patients-error">{waError}</p>}
             </div>
