@@ -9,11 +9,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 )
@@ -47,9 +49,30 @@ type sidecar struct {
 	httpClient *http.Client
 	baseURL    string
 
+	// port é a porta local do sidecar; zero significa sidecarPort. Só os
+	// testes mudam, para não depender da 8421 livre na máquina.
+	port int
+
 	mu      sync.Mutex
 	cmd     *exec.Cmd
 	stopped bool
+	stopCh  chan struct{}
+}
+
+// Atrasos entre tentativas de subir o sidecar. Uma queda logo depois de
+// subir (ou a porta ocupada) dobra o atraso até o teto, para não encher o
+// log a cada 3s; um sidecar que rodou um bom tempo volta ao atraso mínimo.
+const (
+	sidecarRetryMin   = 3 * time.Second
+	sidecarRetryMax   = 5 * time.Minute
+	sidecarStableTime = 30 * time.Second
+)
+
+func (s *sidecar) listenPort() int {
+	if s.port != 0 {
+		return s.port
+	}
+	return sidecarPort
 }
 
 func newSidecar(sessionDir, mediaDir string, networkPort int) *sidecar {
@@ -67,6 +90,7 @@ func newSidecar(sessionDir, mediaDir string, networkPort int) *sidecar {
 		token:      token,
 		httpClient: &http.Client{Timeout: 30 * time.Second},
 		baseURL:    fmt.Sprintf("http://127.0.0.1:%d", sidecarPort),
+		port:       sidecarPort,
 	}
 }
 
@@ -125,23 +149,44 @@ func (s *sidecar) start(ctx context.Context) {
 }
 
 func (s *sidecar) runLoop(ctx context.Context) {
+	delay := sidecarRetryMin
+	portBusyLogged := false
 	for {
-		s.mu.Lock()
-		if s.stopped {
-			s.mu.Unlock()
+		if s.isStopped() || ctx.Err() != nil {
 			return
 		}
-		s.mu.Unlock()
 
+		// Se a porta já está ocupada, o Node sai na hora com EADDRINUSE.
+		// O caso típico é o sidecar de uma execução anterior do app que
+		// fechou de repente (crash) e deixou o filho vivo: esse é encerrado
+		// aqui. Se a porta continuar ocupada (outro programa), não sobe o
+		// Node e tenta de novo mais tarde, com um aviso só no log.
+		if !portFree(s.listenPort()) {
+			s.killOrphanSidecars()
+			if !waitPortFree(s.listenPort(), 3*time.Second) {
+				if !portBusyLogged {
+					log.Printf("whatsapp: porta 127.0.0.1:%d ocupada por outro programa; o WhatsApp fica desligado até ela liberar (nova tentativa em %s, depois a cada até %s)", s.listenPort(), delay, sidecarRetryMax)
+					portBusyLogged = true
+				}
+				if !s.sleep(ctx, delay) {
+					return
+				}
+				delay = nextRetryDelay(delay)
+				continue
+			}
+		}
+		if portBusyLogged {
+			log.Printf("whatsapp: porta 127.0.0.1:%d liberada, subindo o sidecar", s.listenPort())
+			portBusyLogged = false
+		}
+
+		started := time.Now()
 		err := s.runOnce(ctx)
 
 		// Parada pedida pelo app (stop() mata o processo ao fechar, ou o
 		// contexto foi cancelado): o "exit status 1" que vem daí é esperado
 		// e não vai para o log como erro.
-		s.mu.Lock()
-		stopped := s.stopped
-		s.mu.Unlock()
-		if stopped || ctx.Err() != nil {
+		if s.isStopped() || ctx.Err() != nil {
 			return
 		}
 
@@ -149,14 +194,147 @@ func (s *sidecar) runLoop(ctx context.Context) {
 			log.Printf("whatsapp: sidecar encerrou com erro: %v", err)
 		}
 
-		log.Printf("whatsapp: reiniciando sidecar em 3s")
-		time.Sleep(3 * time.Second)
+		if time.Since(started) >= sidecarStableTime {
+			delay = sidecarRetryMin
+		}
+		log.Printf("whatsapp: reiniciando sidecar em %s", delay)
+		if !s.sleep(ctx, delay) {
+			return
+		}
+		delay = nextRetryDelay(delay)
+	}
+}
+
+func nextRetryDelay(d time.Duration) time.Duration {
+	d *= 2
+	if d > sidecarRetryMax {
+		return sidecarRetryMax
+	}
+	return d
+}
+
+func (s *sidecar) isStopped() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stopped
+}
+
+func (s *sidecar) stopChan() chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopCh == nil {
+		s.stopCh = make(chan struct{})
+		if s.stopped {
+			close(s.stopCh)
+		}
+	}
+	return s.stopCh
+}
+
+// sleep espera d, mas volta antes se o app pedir a parada. Devolve false
+// quando é para encerrar o loop.
+func (s *sidecar) sleep(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return !s.isStopped() && ctx.Err() == nil
+	case <-ctx.Done():
+		return false
+	case <-s.stopChan():
+		return false
+	}
+}
+
+// portFree diz se dá para escutar na porta do sidecar agora.
+func portFree(port int) bool {
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return false
+	}
+	_ = ln.Close()
+	return true
+}
+
+func waitPortFree(port int, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if portFree(port) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// procInfo é um processo da máquina, do jeito que listProcesses devolve.
+// Name é só o nome do executável, sem a pasta.
+type procInfo struct {
+	PID  int
+	PPID int
+	Name string
+}
+
+// findOrphanSidecars escolhe, entre os processos da máquina, os sidecars do
+// OdontoArch que ficaram sem o app: o pai morreu (ou o número dele já é de
+// outro programa). Sidecars cujo pai é um OdontoArch vivo, inclusive outra
+// janela do app, nunca entram.
+func findOrphanSidecars(procs []procInfo, sidecarName, appName string, selfPID int) []procInfo {
+	byPID := make(map[int]procInfo, len(procs))
+	for _, p := range procs {
+		byPID[p.PID] = p
+	}
+	var orphans []procInfo
+	for _, p := range procs {
+		if p.PID == selfPID || !sameExeName(p.Name, sidecarName) {
+			continue
+		}
+		if p.PPID == selfPID {
+			continue
+		}
+		if parent, ok := byPID[p.PPID]; ok && appName != "" && sameExeName(parent.Name, appName) {
+			continue
+		}
+		orphans = append(orphans, p)
+	}
+	return orphans
+}
+
+func sameExeName(a, b string) bool {
+	a = strings.TrimSuffix(a, " (deleted)")
+	b = strings.TrimSuffix(b, " (deleted)")
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+// killOrphanSidecars encerra sidecars deixados por uma execução do app que
+// fechou de repente. Qualquer erro só vai para o log.
+func (s *sidecar) killOrphanSidecars() {
+	procs, err := listProcesses()
+	if err != nil {
+		log.Printf("whatsapp: não consegui listar os processos para achar sidecar antigo: %v", err)
+		return
+	}
+	appName := ""
+	if exe, err := os.Executable(); err == nil {
+		appName = filepath.Base(exe)
+	}
+	for _, p := range findOrphanSidecars(procs, filepath.Base(s.binaryPath), appName, os.Getpid()) {
+		if err := killPID(p.PID); err != nil {
+			log.Printf("whatsapp: não consegui encerrar o sidecar antigo (pid %d): %v", p.PID, err)
+			continue
+		}
+		log.Printf("whatsapp: encerrei o sidecar antigo (pid %d) que ficou de uma execução anterior do app", p.PID)
 	}
 }
 
 func (s *sidecar) runOnce(ctx context.Context) error {
 	cmd := exec.CommandContext(ctx, s.binaryPath,
-		"--port", fmt.Sprintf("%d", sidecarPort),
+		"--port", fmt.Sprintf("%d", s.listenPort()),
 		"--session-dir", s.sessionDir,
 		"--media-dir", s.mediaDir,
 		"--webhook-url", s.webhookURL,
@@ -179,6 +357,9 @@ func (s *sidecar) runOnce(ctx context.Context) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	// O sidecar morre junto com o app, mesmo se o app fechar de repente
+	// (no Windows, pelo job object; no Linux, pelo Pdeathsig de hideWindow).
+	bindToParent(cmd)
 
 	s.mu.Lock()
 	s.cmd = cmd
@@ -200,6 +381,13 @@ func logLines(prefix string, r interface{ Read([]byte) (int, error) }) {
 func (s *sidecar) stop() {
 	s.mu.Lock()
 	s.stopped = true
+	if s.stopCh != nil {
+		select {
+		case <-s.stopCh:
+		default:
+			close(s.stopCh)
+		}
+	}
 	cmd := s.cmd
 	s.mu.Unlock()
 
