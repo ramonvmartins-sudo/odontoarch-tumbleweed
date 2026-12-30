@@ -3,9 +3,12 @@ package whatsapp
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"runtime"
@@ -347,5 +350,24 @@ func TestOfflineReason(t *testing.T) {
 	s = &sidecar{lastExitErr: "exit status 1"}
 	if r := s.offlineReason(nil); !strings.Contains(r, "parou (exit status 1)") {
 		t.Fatalf("motivo da queda: %q", r)
+	}
+}
+
+// Recusa do envio pelo sidecar vira SidecarError com a mensagem dele, para
+// a tela mostrar "O número ... não tem WhatsApp." em vez de erro 500.
+func TestPostJSONRecusaViraSidecarError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"error":"O número 5531983215023 não tem WhatsApp."}`))
+	}))
+	defer srv.Close()
+	s := &sidecar{available: true, httpClient: srv.Client(), baseURL: srv.URL}
+	err := s.postJSON("/messages/send", map[string]string{"to": "x"}, nil)
+	var scErr *SidecarError
+	if !errors.As(fmt.Errorf("enviar mensagem: %w", err), &scErr) || !scErr.Rejected() || scErr.Status != 422 {
+		t.Fatalf("esperava SidecarError 422, veio %#v", err)
+	}
+	if scErr.Message != "O número 5531983215023 não tem WhatsApp." {
+		t.Fatalf("mensagem: %q", scErr.Message)
 	}
 }

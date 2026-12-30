@@ -1,6 +1,6 @@
 import http from 'node:http';
 import {Config} from './config';
-import {WhatsAppManager} from './whatsapp';
+import {WhatsAppManager, asSendError} from './whatsapp';
 
 function readJsonBody<T>(req: http.IncomingMessage): Promise<T> {
     return new Promise((resolve, reject) => {
@@ -64,17 +64,23 @@ export function startServer(config: Config, manager: WhatsAppManager): void {
                     sendJson(res, 400, {error: 'campo "to" obrigatório'});
                     return;
                 }
-                const result =
-                    body.mediaPath && body.mediaMimeType
-                        ? await manager.sendMedia(
-                              body.to,
-                              body.mediaPath,
-                              body.mediaMimeType,
-                              body.mediaFileName ?? 'arquivo',
-                              body.caption,
-                          )
-                        : await manager.sendText(body.to, body.text ?? '');
-                sendJson(res, 200, result);
+                try {
+                    const result =
+                        body.mediaPath && body.mediaMimeType
+                            ? await manager.sendMedia(
+                                  body.to,
+                                  body.mediaPath,
+                                  body.mediaMimeType,
+                                  body.mediaFileName ?? 'arquivo',
+                                  body.caption,
+                              )
+                            : await manager.sendText(body.to, body.text ?? '');
+                    sendJson(res, 200, result);
+                } catch (err) {
+                    console.error('erro ao enviar mensagem:', err);
+                    const sendErr = asSendError(err);
+                    sendJson(res, sendErr.httpStatus, {error: sendErr.message});
+                }
                 return;
             }
 

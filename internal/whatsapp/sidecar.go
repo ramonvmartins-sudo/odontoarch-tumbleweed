@@ -529,6 +529,21 @@ func (s *sidecar) stop() {
 
 // --- cliente HTTP para as rotas locais do sidecar ---
 
+// SidecarError é uma resposta de erro do sidecar, com a mensagem que ele
+// preparou para a tela. Status 4xx/502 são recusas do envio (número sem
+// WhatsApp, WhatsApp recusou), não falhas do app.
+type SidecarError struct {
+	Status  int
+	Message string
+}
+
+func (e *SidecarError) Error() string { return e.Message }
+
+// Rejected diz se é uma recusa a mostrar ao usuário como está.
+func (e *SidecarError) Rejected() bool {
+	return (e.Status >= 400 && e.Status < 500) || e.Status == 502
+}
+
 func (s *sidecar) getJSON(path string, out interface{}) error {
 	if !s.available {
 		return ErrUnavailable
@@ -567,10 +582,10 @@ func (s *sidecar) postJSON(path string, in interface{}, out interface{}) error {
 			Error string `json:"error"`
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&errBody)
-		if errBody.Error != "" {
-			return fmt.Errorf("%s", errBody.Error)
+		if errBody.Error == "" {
+			errBody.Error = fmt.Sprintf("sidecar respondeu %d", resp.StatusCode)
 		}
-		return fmt.Errorf("sidecar respondeu %d", resp.StatusCode)
+		return &SidecarError{Status: resp.StatusCode, Message: errBody.Error}
 	}
 	if out != nil {
 		return json.NewDecoder(resp.Body).Decode(out)
