@@ -88,6 +88,8 @@ type Service struct {
 	mu      sync.Mutex
 	status  Status
 	running bool
+
+	lib libRunner // botão de atualizar só o Baileys (walib.go)
 }
 
 // SetBeforeInstall registra o que fazer logo antes de trocar os
@@ -169,6 +171,9 @@ var ErrBusy = errors.New("já existe uma verificação ou compilação em andame
 // CheckAndUpdate consulta o GitHub e, se houver versão nova, compila e
 // instala. Bloqueia até terminar (chame em goroutine).
 func (s *Service) CheckAndUpdate(ctx context.Context) error {
+	if s.libRunning() {
+		return ErrBusy
+	}
 	s.mu.Lock()
 	if s.running {
 		s.mu.Unlock()
@@ -291,6 +296,8 @@ func (s *Service) buildAndInstall(ctx context.Context, rel release, buildLogPath
 	if err := downloadAndExtract(ctx, rel.TarballURL, srcDir); err != nil {
 		return fmt.Errorf("baixar código: %w", err)
 	}
+
+	s.pinBaileysForBuild(srcDir, logf)
 
 	env, err := buildEnv()
 	if err != nil {

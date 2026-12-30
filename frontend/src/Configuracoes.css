@@ -66,6 +66,13 @@
     gap: 0.5rem;
 }
 
+.configuracoes-whatsapp-lib {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+}
+
 .configuracoes-whatsapp-acoes {
     display: flex;
     flex-wrap: wrap;

@@ -3,9 +3,12 @@ package whatsapp
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"runtime"
@@ -348,4 +351,59 @@ func TestOfflineReason(t *testing.T) {
 	if r := s.offlineReason(nil); !strings.Contains(r, "parou (exit status 1)") {
 		t.Fatalf("motivo da queda: %q", r)
 	}
+}
+
+// Recusa do envio pelo sidecar vira SidecarError com a mensagem dele, para
+// a tela mostrar "O número ... não tem WhatsApp." em vez de erro 500.
+func TestPostJSONRecusaViraSidecarError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"error":"O número 5531983215023 não tem WhatsApp."}`))
+	}))
+	defer srv.Close()
+	s := &sidecar{available: true, httpClient: srv.Client(), baseURL: srv.URL}
+	err := s.postJSON("/messages/send", map[string]string{"to": "x"}, nil)
+	var scErr *SidecarError
+	if !errors.As(fmt.Errorf("enviar mensagem: %w", err), &scErr) || !scErr.Rejected() || scErr.Status != 422 {
+		t.Fatalf("esperava SidecarError 422, veio %#v", err)
+	}
+	if scErr.Message != "O número 5531983215023 não tem WhatsApp." {
+		t.Fatalf("mensagem: %q", scErr.Message)
+	}
+}
+
+// Pausa para trocar o executável: derruba o sidecar, não sobe outro até
+// retomar, e retomar sobe na hora.
+func TestSidecarPausaERetoma(t *testing.T) {
+	buf := capturaLog(t)
+	s := sidecarFalso(t, "dorme")
+	done := rodaLoop(s)
+	esperaSubir(t, s, buf)
+
+	if err := s.pause(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(500 * time.Millisecond)
+	s.mu.Lock()
+	running := s.running
+	s.mu.Unlock()
+	if running {
+		t.Fatal("não deveria subir o sidecar em pausa")
+	}
+	s.resume()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		s.mu.Lock()
+		running = s.running
+		s.mu.Unlock()
+		if running {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("não subiu depois de retomar:\n%s", buf.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	s.stop()
+	esperaFim(t, done)
 }

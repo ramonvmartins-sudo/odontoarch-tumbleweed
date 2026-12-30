@@ -72,6 +72,9 @@ type sidecar struct {
 	restartCh   chan struct{}
 	restarting  bool
 	wipeSession bool
+	// paused segura o loop sem subir o sidecar (troca do executável pelo
+	// botão de atualizar o Baileys).
+	paused bool
 }
 
 // Atrasos entre tentativas de subir o sidecar. Uma queda logo depois de
@@ -169,6 +172,12 @@ func (s *sidecar) runLoop(ctx context.Context) {
 	for {
 		if s.isStopped() || ctx.Err() != nil {
 			return
+		}
+		if s.isPaused() {
+			if !s.sleep(ctx, time.Hour) {
+				return
+			}
+			continue
 		}
 
 		// Se a porta já está ocupada, o Node sai na hora com EADDRINUSE.
@@ -277,6 +286,54 @@ func (s *sidecar) sleep(ctx context.Context, d time.Duration) bool {
 		return false
 	case <-s.wakeChan():
 		return !s.isStopped() && ctx.Err() == nil
+	}
+}
+
+func (s *sidecar) isPaused() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.paused
+}
+
+// pause derruba o sidecar e impede que o loop suba outro até resume. Espera
+// o processo terminar (no Windows, só então o .exe fica livre para trocar).
+func (s *sidecar) pause(timeout time.Duration) error {
+	if !s.available {
+		return ErrUnavailable
+	}
+	s.mu.Lock()
+	s.paused = true
+	cmd := s.cmd
+	if s.running && cmd != nil && cmd.Process != nil {
+		s.restarting = true
+		_ = cmd.Process.Kill()
+	}
+	s.mu.Unlock()
+	deadline := time.Now().Add(timeout)
+	for {
+		s.mu.Lock()
+		running := s.running
+		s.mu.Unlock()
+		if !running {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return errors.New("o serviço do WhatsApp não parou a tempo")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// resume libera o loop e sobe o sidecar na hora.
+func (s *sidecar) resume() {
+	wake := s.wakeChan()
+	s.mu.Lock()
+	s.paused = false
+	s.lastExitErr = ""
+	s.mu.Unlock()
+	select {
+	case wake <- struct{}{}:
+	default:
 	}
 }
 
@@ -529,6 +586,21 @@ func (s *sidecar) stop() {
 
 // --- cliente HTTP para as rotas locais do sidecar ---
 
+// SidecarError é uma resposta de erro do sidecar, com a mensagem que ele
+// preparou para a tela. Status 4xx/502 são recusas do envio (número sem
+// WhatsApp, WhatsApp recusou), não falhas do app.
+type SidecarError struct {
+	Status  int
+	Message string
+}
+
+func (e *SidecarError) Error() string { return e.Message }
+
+// Rejected diz se é uma recusa a mostrar ao usuário como está.
+func (e *SidecarError) Rejected() bool {
+	return (e.Status >= 400 && e.Status < 500) || e.Status == 502
+}
+
 func (s *sidecar) getJSON(path string, out interface{}) error {
 	if !s.available {
 		return ErrUnavailable
@@ -567,10 +639,10 @@ func (s *sidecar) postJSON(path string, in interface{}, out interface{}) error {
 			Error string `json:"error"`
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&errBody)
-		if errBody.Error != "" {
-			return fmt.Errorf("%s", errBody.Error)
+		if errBody.Error == "" {
+			errBody.Error = fmt.Sprintf("sidecar respondeu %d", resp.StatusCode)
 		}
-		return fmt.Errorf("sidecar respondeu %d", resp.StatusCode)
+		return &SidecarError{Status: resp.StatusCode, Message: errBody.Error}
 	}
 	if out != nil {
 		return json.NewDecoder(resp.Body).Decode(out)

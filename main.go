@@ -146,6 +146,18 @@ func main() {
 	}
 	updaterSvc := updater.NewService(conn, dataDir, applog.Path())
 	updaterSvc.SetBeforeInstall(whatsappSvc.KillOrphanSidecars)
+	updaterSvc.SetWhatsAppHooks(updater.WhatsAppHooks{
+		SidecarPath: whatsappSvc.SidecarPath,
+		Pause:       whatsappSvc.PauseSidecar,
+		Resume:      whatsappSvc.ResumeSidecar,
+		State: func() string {
+			st, err := whatsappSvc.Status()
+			if err != nil {
+				return "offline"
+			}
+			return st.Status
+		},
+	})
 	remoteDocsSvc := remotedocs.NewService(conn, documentsSvc)
 
 	if *seedFlag {
@@ -301,6 +313,14 @@ func main() {
 		Title:  "OdontoArch",
 		Width:  1280,
 		Height: 832,
+		// Janela com a moldura do sistema (minimizar, maximizar, fechar) e
+		// aberta maximizada: em notebooks com tela menor que 1280x832 (ou com
+		// zoom do Windows), a janela centralizada ficava com a barra de
+		// título fora da tela, sem os botões.
+		Frameless:        false,
+		WindowStartState: options.Maximised,
+		MinWidth:         900,
+		MinHeight:        600,
 		AssetServer: &assetserver.Options{
 			Handler: httpapi.BootstrapHandler(networkPort),
 		},

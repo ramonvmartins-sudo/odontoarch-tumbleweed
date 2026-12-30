@@ -31,6 +31,17 @@ export interface ConnectionStatus {
     phone?: string;
     // Por que não está conectado, quando há um motivo conhecido.
     reason?: string;
+    baileysVersion?: string;
+}
+
+// Botão de atualizar só a biblioteca do WhatsApp (Baileys).
+export interface WhatsAppLibStatus {
+    state: 'aguardando' | 'atualizando' | 'ok' | 'erro';
+    message?: string;
+    currentVersion?: string;
+    backupVersion?: string;
+    lastRun?: string;
+    log?: string;
 }
 
 export type RepeatMode = 'once' | 'repeat';
@@ -57,6 +68,9 @@ export const whatsappApi = {
     logout: () => apiRequest<void>('/api/whatsapp/logout', {method: 'POST'}),
     restart: () => apiRequest<void>('/api/whatsapp/restart', {method: 'POST'}),
     resetSession: () => apiRequest<void>('/api/whatsapp/reset', {method: 'POST'}),
+    libStatus: () => apiRequest<WhatsAppLibStatus>('/api/update/whatsapp-lib'),
+    libUpdate: () => apiRequest<WhatsAppLibStatus>('/api/update/whatsapp-lib/update', {method: 'POST'}),
+    libRollback: () => apiRequest<WhatsAppLibStatus>('/api/update/whatsapp-lib/rollback', {method: 'POST'}),
     unreadCount: () => apiRequest<{unread: number}>('/api/whatsapp/unread-count'),
 
     listConversations: () => apiRequest<Conversation[]>('/api/whatsapp/conversations'),

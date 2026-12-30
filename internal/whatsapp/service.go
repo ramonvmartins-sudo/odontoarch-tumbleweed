@@ -102,6 +102,21 @@ func (s *Service) Restart() error {
 	return s.sc.restart(false)
 }
 
+// SidecarPath é o executável do sidecar que o app usa ("" se não achou).
+func (s *Service) SidecarPath() string {
+	if !s.sc.available {
+		return ""
+	}
+	return s.sc.binaryPath
+}
+
+// PauseSidecar derruba o sidecar e segura o loop até ResumeSidecar, para o
+// botão de atualizar o Baileys trocar o executável.
+func (s *Service) PauseSidecar() error { return s.sc.pause(15 * time.Second) }
+
+// ResumeSidecar sobe o sidecar de novo depois de PauseSidecar.
+func (s *Service) ResumeSidecar() { s.sc.resume() }
+
 // ResetSession desconecta e gera um QR novo. Com o sidecar respondendo, ele
 // mesmo faz o logout (o aparelho some da lista no celular) e apaga a
 // sessão; se não responder, o app apaga a sessão salva e sobe o sidecar de

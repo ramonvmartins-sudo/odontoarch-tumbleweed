@@ -29,7 +29,7 @@ const output = path.join("dist", outputName);
 
 console.log(`whatsapp-sidecar: empacotando para ${target} -> ${output}`);
 
-exec(["dist/bundle.js", "--targets", target, "--output", output]).catch((err) => {
+exec(["dist/bundle.js", "--config", "pkg.json", "--targets", target, "--output", output]).catch((err) => {
   console.error(err);
   process.exit(1);
 });

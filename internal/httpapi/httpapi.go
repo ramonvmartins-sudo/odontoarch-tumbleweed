@@ -225,6 +225,9 @@ func NewHandler(deps Deps) (http.Handler, error) {
 	h.mux.HandleFunc("GET /api/update/status", h.requireAuth(h.handleUpdateStatus))
 	h.mux.HandleFunc("POST /api/update/check", h.requireAuth(h.handleUpdateCheck))
 	h.mux.HandleFunc("PUT /api/update/settings", h.requireAuth(h.handleUpdateSettings))
+	h.mux.HandleFunc("GET /api/update/whatsapp-lib", h.requireAuth(h.handleWhatsAppLibStatus))
+	h.mux.HandleFunc("POST /api/update/whatsapp-lib/update", h.requireAuth(h.handleWhatsAppLibUpdate))
+	h.mux.HandleFunc("POST /api/update/whatsapp-lib/rollback", h.requireAuth(h.handleWhatsAppLibRollback))
 
 	h.mux.HandleFunc("GET /api/settings/remote-docs", h.requireAuth(h.handleRemoteDocsSettingsGet))
 	h.mux.HandleFunc("PUT /api/settings/remote-docs", h.requireAuth(h.handleRemoteDocsSettingsUpdate))

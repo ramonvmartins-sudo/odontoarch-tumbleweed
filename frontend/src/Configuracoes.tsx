@@ -5,7 +5,7 @@ import {formatCents} from './lib/billing';
 import {caldavApi, CalDAVSettings, CalDAVSettingsInput} from './lib/caldav';
 import {inventoryApi, procedureProductsApi, Product, ProcedureProductLinkInput} from './lib/inventory';
 import {documentTemplatesApi, DocumentTemplate, DocumentTemplateInput} from './lib/contracts';
-import {whatsappApi, ConnectionStatus, ReminderSettings, RepeatMode, BirthdaySettings} from './lib/whatsapp';
+import {whatsappApi, ConnectionStatus, ReminderSettings, RepeatMode, BirthdaySettings, WhatsAppLibStatus} from './lib/whatsapp';
 import {restoreBackup, quitApp} from './lib/backup';
 import AtualizacaoConfig from './AtualizacaoConfig';
 import UploadRemotoConfig from './UploadRemotoConfig';
@@ -78,6 +78,8 @@ function Configuracoes() {
     const [waError, setWaError] = useState('');
     const [waLoggingOut, setWaLoggingOut] = useState(false);
     const [waRestarting, setWaRestarting] = useState(false);
+    const [waLib, setWaLib] = useState<WhatsAppLibStatus | null>(null);
+    const [waLibError, setWaLibError] = useState('');
 
     const [reminderSettings, setReminderSettings] = useState<ReminderSettings | null>(null);
     const [reminderSaving, setReminderSaving] = useState(false);
@@ -115,6 +117,23 @@ function Configuracoes() {
             .then(setWaStatus)
             .catch((err) => setWaStatus({status: 'offline', reason: String(err.message ?? err)}));
         whatsappApi.qr().then((r) => setWaQr(r.qr)).catch(() => setWaQr(null));
+        whatsappApi.libStatus().then(setWaLib).catch(() => {});
+    }
+
+    function handleWhatsAppLibUpdate() {
+        if (!confirm('Procurar e instalar a versão mais nova da biblioteca do WhatsApp (Baileys)? O WhatsApp fica fora do ar por alguns minutos enquanto ela é compilada e trocada. Se a versão nova não funcionar, o app volta para a atual sozinho.')) return;
+        setWaLibError('');
+        whatsappApi.libUpdate()
+            .then(setWaLib)
+            .catch((err) => setWaLibError(String(err.message ?? err)));
+    }
+
+    function handleWhatsAppLibRollback() {
+        if (!confirm(`Voltar a biblioteca do WhatsApp para a versão anterior (${waLib?.backupVersion ?? ''})?`)) return;
+        setWaLibError('');
+        whatsappApi.libRollback()
+            .then(setWaLib)
+            .catch((err) => setWaLibError(String(err.message ?? err)));
     }
 
     function handleWhatsAppReset() {
@@ -771,6 +790,28 @@ function Configuracoes() {
                     </div>
                 )}
                 {waError && <p className="patients-error">{waError}</p>}
+                {waStatus && waStatus.status !== 'unavailable' && (
+                    <div className="configuracoes-whatsapp-lib">
+                        <p className="configuracoes-hint">
+                            Biblioteca do WhatsApp (Baileys): {waLib?.currentVersion ?? waStatus.baileysVersion ?? 'versão desconhecida'}.
+                            Use o botão abaixo se o WhatsApp parar de funcionar por mudança do próprio WhatsApp.
+                        </p>
+                        <div className="configuracoes-whatsapp-acoes">
+                            <button onClick={handleWhatsAppLibUpdate} disabled={waLib?.state === 'atualizando'}>
+                                {waLib?.state === 'atualizando' ? 'Atualizando...' : 'Atualizar biblioteca do WhatsApp'}
+                            </button>
+                            {waLib?.backupVersion && (
+                                <button onClick={handleWhatsAppLibRollback} disabled={waLib?.state === 'atualizando'}>
+                                    Voltar à versão anterior ({waLib.backupVersion})
+                                </button>
+                            )}
+                        </div>
+                        {waLib?.message && (
+                            <p className={waLib.state === 'erro' ? 'patients-error' : 'configuracoes-hint'}>{waLib.message}</p>
+                        )}
+                        {waLibError && <p className="patients-error">{waLibError}</p>}
+                    </div>
+                )}
             </div>
 
             <h2>Lembrete de consulta</h2>

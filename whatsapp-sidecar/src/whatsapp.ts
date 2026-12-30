@@ -10,6 +10,7 @@ import makeWASocket, {
     WAVersion,
     WAMessage,
     WASocket,
+    proto,
 } from '@whiskeysockets/baileys';
 import {Boom} from '@hapi/boom';
 import pino from 'pino';
@@ -18,6 +19,7 @@ import QRCode from 'qrcode';
 import {Config} from './config';
 import {jidToPhone, phoneToJid} from './phone';
 import {postWebhook} from './webhook';
+import {baileysVersion} from './version';
 
 export type ConnectionStatus = 'connecting' | 'qr' | 'connected' | 'disconnected';
 
@@ -30,6 +32,29 @@ function mediaKindForMime(mime: string): OutgoingMediaKind {
     if (mime.startsWith('video/')) return 'video';
     if (mime.startsWith('audio/')) return 'audio';
     return 'document';
+}
+
+// SendError é um erro de envio com o código HTTP que o servidor local
+// devolve ao app e uma mensagem para mostrar na tela.
+export class SendError extends Error {
+    constructor(
+        readonly httpStatus: number,
+        message: string,
+    ) {
+        super(message);
+    }
+}
+
+// asSendError traduz erros do Baileys/WhatsApp no envio para uma mensagem
+// clara; o detalhe técnico continua no log.
+export function asSendError(err: unknown): SendError {
+    if (err instanceof SendError) return err;
+    const boom = err as {isBoom?: boolean; message?: string; data?: unknown; output?: {statusCode?: number}};
+    if (boom?.isBoom) {
+        const code = typeof boom.data === 'number' ? boom.data : boom.output?.statusCode;
+        return new SendError(502, `O WhatsApp recusou o envio (${boom.message ?? 'erro'}${code ? `, código ${code}` : ''}).`);
+    }
+    return new SendError(500, err instanceof Error ? err.message : 'erro interno');
 }
 
 export interface SendResult {
@@ -61,6 +86,8 @@ export class WhatsAppManager {
     // Sessões recusadas seguidas: evita apagar e recriar sem pausa se o
     // WhatsApp recusar também a sessão nova.
     private sessionResets = 0;
+    // Conteúdo das últimas mensagens enviadas, para o getMessage (reenvio).
+    private readonly sentMessages = new Map<string, proto.IMessage>();
 
     constructor(config: Config) {
         this.config = config;
@@ -69,7 +96,7 @@ export class WhatsAppManager {
     }
 
     getStatus() {
-        return {status: this.status, phone: this.connectedPhone, reason: this.reason ?? undefined};
+        return {status: this.status, phone: this.connectedPhone, reason: this.reason ?? undefined, baileysVersion};
     }
 
     getQr() {
@@ -80,7 +107,7 @@ export class WhatsAppManager {
         const {state, saveCreds} = await useMultiFileAuthState(this.config.sessionDir);
 
         if (!this.waVersion) {
-            const latest = await fetchLatestWaWebVersion({timeout: 10_000});
+            const latest = await fetchLatestWaWebVersion({signal: AbortSignal.timeout(10_000)});
             if (latest.isLatest) {
                 this.waVersion = latest.version;
                 console.log(`versão do WhatsApp Web: ${latest.version.join('.')}`);
@@ -95,6 +122,9 @@ export class WhatsAppManager {
             logger: this.logger,
             browser: Browsers.appropriate('OdontoArch'),
             printQRInTerminal: false,
+            // Quando o celular do paciente pede reenvio (não conseguiu
+            // decifrar), o Baileys precisa do conteúdo da mensagem enviada.
+            getMessage: async (key) => (key.id ? this.sentMessages.get(key.id) : undefined),
         });
         this.sock = sock;
 
@@ -204,8 +234,17 @@ export class WhatsAppManager {
     }
 
     private async handleIncomingMessage(msg: WAMessage): Promise<void> {
-        const jid = msg.key.remoteJid;
-        if (!jid || !jid.endsWith('@s.whatsapp.net') || msg.key.fromMe) return;
+        if (msg.key.fromMe) return;
+        // Desde a troca de endereçamento do WhatsApp (LID), conversas 1:1
+        // podem chegar como "...@lid"; o número de telefone vem em
+        // remoteJidAlt. Sem número, não dá para casar com paciente.
+        const remote = msg.key.remoteJid ?? '';
+        const jid = remote.endsWith('@s.whatsapp.net')
+            ? remote
+            : remote.endsWith('@lid') && msg.key.remoteJidAlt?.endsWith('@s.whatsapp.net')
+              ? msg.key.remoteJidAlt
+              : null;
+        if (!jid) return;
 
         const content = msg.message;
         if (!content) return;
@@ -265,23 +304,28 @@ export class WhatsAppManager {
     // celulares brasileiros (o número pode estar cadastrado com ou sem ele).
     private async resolveJid(phone: string): Promise<string> {
         const digits = phone.replace(/\D/g, '');
+        let results: {jid: string; exists: unknown}[] | undefined;
         try {
-            const results = await this.sock!.onWhatsApp(digits);
-            if (results && results.length > 0 && results[0].exists) {
-                return results[0].jid;
-            }
+            results = await this.sock!.onWhatsApp(digits);
         } catch (err) {
             console.error('onWhatsApp falhou, usando conversão direta:', err);
+            return phoneToJid(digits);
         }
-        return phoneToJid(digits);
+        const found = results?.find((r) => r.exists);
+        if (found) {
+            return found.jid;
+        }
+        // A consulta funcionou e o WhatsApp não achou o número.
+        throw new SendError(422, `O número ${digits} não tem WhatsApp.`);
     }
 
     async sendText(phone: string, text: string): Promise<SendResult> {
         if (!this.sock || this.status !== 'connected') {
-            throw new Error('WhatsApp não está conectado');
+            throw new SendError(409, 'WhatsApp não está conectado.');
         }
         const jid = await this.resolveJid(phone);
         const result = await this.sock.sendMessage(jid, {text});
+        this.rememberSent(result);
         return {waMessageId: result?.key.id ?? ''};
     }
 
@@ -293,7 +337,7 @@ export class WhatsAppManager {
         caption?: string,
     ): Promise<SendResult> {
         if (!this.sock || this.status !== 'connected') {
-            throw new Error('WhatsApp não está conectado');
+            throw new SendError(409, 'WhatsApp não está conectado.');
         }
         const jid = await this.resolveJid(phone);
         const kind = mediaKindForMime(mimeType);
@@ -309,7 +353,18 @@ export class WhatsAppManager {
                     : {document: buffer, mimetype: mimeType, fileName, caption};
 
         const result = await this.sock.sendMessage(jid, payload);
+        this.rememberSent(result);
         return {waMessageId: result?.key.id ?? ''};
+    }
+
+    private rememberSent(result: WAMessage | undefined): void {
+        if (!result?.key.id || !result.message) return;
+        this.sentMessages.set(result.key.id, result.message);
+        while (this.sentMessages.size > 500) {
+            const oldest = this.sentMessages.keys().next().value;
+            if (oldest === undefined) break;
+            this.sentMessages.delete(oldest);
+        }
     }
 
     async logout(): Promise<void> {

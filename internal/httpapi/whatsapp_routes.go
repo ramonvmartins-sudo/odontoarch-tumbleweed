@@ -167,6 +167,15 @@ func (h *Handler) handleWhatsAppMessageSend(w http.ResponseWriter, r *http.Reque
 			writeError(w, http.StatusNotFound, err.Error())
 			return
 		}
+		var scErr *whatsapp.SidecarError
+		if errors.As(err, &scErr) && scErr.Rejected() {
+			status := http.StatusUnprocessableEntity
+			if scErr.Status == http.StatusBadGateway || scErr.Status == http.StatusConflict {
+				status = scErr.Status
+			}
+			writeError(w, status, scErr.Message)
+			return
+		}
 		if errors.Is(err, whatsapp.ErrNotConnected) || errors.Is(err, whatsapp.ErrUnavailable) {
 			writeError(w, http.StatusServiceUnavailable, err.Error())
 			return
