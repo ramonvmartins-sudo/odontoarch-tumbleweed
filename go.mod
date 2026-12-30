@@ -10,6 +10,7 @@ require (
 	github.com/pressly/goose/v3 v3.27.2
 	github.com/wailsapp/wails/v2 v2.13.0
 	golang.org/x/crypto v0.54.0
+	golang.org/x/sys v0.47.0
 	golang.org/x/text v0.40.0
 	modernc.org/sqlite v1.53.0
 )
@@ -48,10 +49,13 @@ require (
 	go.uber.org/multierr v1.11.0 // indirect
 	golang.org/x/net v0.56.0 // indirect
 	golang.org/x/sync v0.22.0 // indirect
-	golang.org/x/sys v0.47.0 // indirect
 	modernc.org/libc v1.73.4 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
 )
 
 // replace github.com/wailsapp/wails/v2 v2.13.0 => /home/ramon/go/pkg/mod
+
+// Cópia do go-webview2 com a falha de foco que não derruba mais o app
+// (ver third_party/go-webview2/LEIA-ME-ODONTOARCH.md).
+replace github.com/wailsapp/go-webview2 => ./third_party/go-webview2

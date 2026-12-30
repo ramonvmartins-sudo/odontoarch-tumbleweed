@@ -3,8 +3,12 @@ package whatsapp
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log"
+	"net"
 	"os"
+	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +24,15 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	case "falha":
 		os.Exit(1)
+	case "escuta":
+		// Faz o papel de um sidecar que sobrou de um crash: segura a porta.
+		ln, err := net.Listen("tcp", "127.0.0.1:"+os.Getenv("SIDECAR_PORTA"))
+		if err != nil {
+			os.Exit(2)
+		}
+		defer ln.Close()
+		time.Sleep(time.Minute)
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }
@@ -56,7 +69,34 @@ func sidecarFalso(t *testing.T, modo string) *sidecar {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &sidecar{binaryPath: exe, available: true}
+	return &sidecar{binaryPath: exe, available: true, port: portaLivre(t)}
+}
+
+func portaLivre(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+func esperaSubir(t *testing.T, s *sidecar, buf *syncBuffer) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		s.mu.Lock()
+		started := s.cmd != nil && s.cmd.Process != nil
+		s.mu.Unlock()
+		if started {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("sidecar falso não subiu:\n%s", buf.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func rodaLoop(s *sidecar) <-chan struct{} {
@@ -121,5 +161,108 @@ func TestSidecarQuedaSozinhoLogaErro(t *testing.T) {
 
 	if !strings.Contains(buf.String(), "whatsapp: sidecar encerrou com erro: exit status 1") {
 		t.Fatalf("queda inesperada deveria ir para o log como erro:\n%s", buf.String())
+	}
+}
+
+func TestFindOrphanSidecars(t *testing.T) {
+	procs := []procInfo{
+		{PID: 1, PPID: 0, Name: "init"},
+		{PID: 100, PPID: 1, Name: "odontoarch"},                    // app vivo (outra janela)
+		{PID: 101, PPID: 100, Name: "odontoarch-whatsapp-sidecar"}, // filho do app vivo
+		{PID: 200, PPID: 1, Name: "odontoarch-whatsapp-sidecar"},   // pai morreu: órfão
+		{PID: 300, PPID: 999, Name: "odontoarch-whatsapp-sidecar"}, // pai não existe mais: órfão
+		{PID: 400, PPID: 50, Name: "odontoarch-whatsapp-sidecar"},  // número do pai reusado por outro programa: órfão
+		{PID: 50, PPID: 1, Name: "chrome"},
+		{PID: 500, PPID: 1, Name: "node"},                          // outro programa: nunca
+		{PID: 600, PPID: 700, Name: "odontoarch-whatsapp-sidecar"}, // filho desta execução
+		{PID: 700, PPID: 1, Name: "odontoarch"},
+	}
+	got := findOrphanSidecars(procs, "odontoarch-whatsapp-sidecar", "odontoarch", 700)
+	var pids []int
+	for _, p := range got {
+		pids = append(pids, p.PID)
+	}
+	if fmt.Sprint(pids) != "[200 300 400]" {
+		t.Fatalf("órfãos errados: %v", pids)
+	}
+}
+
+func TestNextRetryDelay(t *testing.T) {
+	d := sidecarRetryMin
+	for i := 0; i < 20; i++ {
+		d = nextRetryDelay(d)
+	}
+	if d != sidecarRetryMax {
+		t.Fatalf("atraso deveria parar no teto %s, ficou %s", sidecarRetryMax, d)
+	}
+}
+
+// Porta ocupada por outro programa: não sobe o Node (que sairia com
+// EADDRINUSE), avisa uma vez no log e encerra rápido no stop().
+func TestSidecarPortaOcupadaNaoSobe(t *testing.T) {
+	buf := capturaLog(t)
+	s := sidecarFalso(t, "dorme")
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", s.port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	done := rodaLoop(s)
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(buf.String(), "ocupada por outro programa") {
+		if time.Now().After(deadline) {
+			t.Fatalf("porta ocupada não foi registrada:\n%s", buf.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	s.mu.Lock()
+	started := s.cmd != nil
+	s.mu.Unlock()
+	if started {
+		t.Fatal("não deveria subir o sidecar com a porta ocupada")
+	}
+	s.stop()
+	esperaFim(t, done)
+	if n := strings.Count(buf.String(), "ocupada por outro programa"); n != 1 {
+		t.Fatalf("aviso de porta ocupada deveria sair uma vez, saiu %d:\n%s", n, buf.String())
+	}
+}
+
+// Um sidecar que sobrou de um crash (pai morto) segurando a porta é
+// encerrado, e o novo sobe no lugar.
+func TestSidecarOrfaoEncerradoAntesDeSubir(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("teste do órfão usa /bin/sh e /proc")
+	}
+	buf := capturaLog(t)
+	s := sidecarFalso(t, "dorme")
+
+	// sh sobe o "sidecar antigo" em segundo plano e sai: o filho fica sem
+	// o pai, como depois de um crash do app.
+	sh := exec.Command("/bin/sh", "-c", `"$0" >/dev/null 2>&1 &`, s.binaryPath)
+	sh.Env = append(os.Environ(), "SIDECAR_FALSO=escuta", fmt.Sprintf("SIDECAR_PORTA=%d", s.port))
+	if err := sh.Run(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for portFree(s.port) {
+		if time.Now().After(deadline) {
+			t.Fatal("sidecar antigo não segurou a porta")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	done := rodaLoop(s)
+	esperaSubir(t, s, buf)
+	s.stop()
+	esperaFim(t, done)
+
+	out := buf.String()
+	if !strings.Contains(out, "encerrei o sidecar antigo") {
+		t.Fatalf("sidecar antigo deveria ter sido encerrado:\n%s", out)
+	}
+	if strings.Contains(out, "ocupada por outro programa") {
+		t.Fatalf("depois de encerrar o antigo, a porta não deveria ficar ocupada:\n%s", out)
 	}
 }
