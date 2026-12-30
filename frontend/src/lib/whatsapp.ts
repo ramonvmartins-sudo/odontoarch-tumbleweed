@@ -27,8 +27,10 @@ export interface Message {
 }
 
 export interface ConnectionStatus {
-    status: 'connecting' | 'qr' | 'connected' | 'disconnected' | 'unavailable';
+    status: 'connecting' | 'qr' | 'connected' | 'disconnected' | 'unavailable' | 'offline';
     phone?: string;
+    // Por que não está conectado, quando há um motivo conhecido.
+    reason?: string;
 }
 
 export type RepeatMode = 'once' | 'repeat';
@@ -53,6 +55,8 @@ export const whatsappApi = {
     status: () => apiRequest<ConnectionStatus>('/api/whatsapp/status'),
     qr: () => apiRequest<{qr: string | null}>('/api/whatsapp/qr'),
     logout: () => apiRequest<void>('/api/whatsapp/logout', {method: 'POST'}),
+    restart: () => apiRequest<void>('/api/whatsapp/restart', {method: 'POST'}),
+    resetSession: () => apiRequest<void>('/api/whatsapp/reset', {method: 'POST'}),
     unreadCount: () => apiRequest<{unread: number}>('/api/whatsapp/unread-count'),
 
     listConversations: () => apiRequest<Conversation[]>('/api/whatsapp/conversations'),

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"os"
@@ -88,9 +89,33 @@ func (s *Service) Status() (ConnectionStatus, error) {
 	}
 	var status ConnectionStatus
 	if err := s.sc.getJSON("/status", &status); err != nil {
-		return ConnectionStatus{}, err
+		// Sidecar fora do ar ou sem responder: a tela mostra o motivo em
+		// vez de ficar em "Aguardando QR code...".
+		return ConnectionStatus{Status: "offline", Reason: s.sc.offlineReason(err)}, nil
 	}
 	return status, nil
+}
+
+// Restart derruba e sobe de novo o serviço do WhatsApp (botão "Reiniciar
+// serviço" em Configurações). A sessão salva continua.
+func (s *Service) Restart() error {
+	return s.sc.restart(false)
+}
+
+// ResetSession desconecta e gera um QR novo. Com o sidecar respondendo, ele
+// mesmo faz o logout (o aparelho some da lista no celular) e apaga a
+// sessão; se não responder, o app apaga a sessão salva e sobe o sidecar de
+// novo.
+func (s *Service) ResetSession() error {
+	if !s.sc.available {
+		return ErrUnavailable
+	}
+	if err := s.sc.postJSON("/logout", struct{}{}, nil); err == nil {
+		return nil
+	} else {
+		log.Printf("whatsapp: logout pelo sidecar falhou (%v); apagando a sessão e reiniciando", err)
+	}
+	return s.sc.restart(true)
 }
 
 func (s *Service) QRCode() (string, error) {

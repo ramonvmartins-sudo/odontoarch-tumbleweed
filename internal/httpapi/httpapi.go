@@ -241,6 +241,8 @@ func NewHandler(deps Deps) (http.Handler, error) {
 	h.mux.HandleFunc("GET /api/whatsapp/status", h.requireAuth(h.handleWhatsAppStatus))
 	h.mux.HandleFunc("GET /api/whatsapp/qr", h.requireAuth(h.handleWhatsAppQR))
 	h.mux.HandleFunc("POST /api/whatsapp/logout", h.requireAuth(h.handleWhatsAppLogout))
+	h.mux.HandleFunc("POST /api/whatsapp/restart", h.requireAuth(h.handleWhatsAppRestart))
+	h.mux.HandleFunc("POST /api/whatsapp/reset", h.requireAuth(h.handleWhatsAppReset))
 	h.mux.HandleFunc("GET /api/whatsapp/unread-count", h.requireAuth(h.handleWhatsAppUnreadCount))
 	h.mux.HandleFunc("GET /api/whatsapp/conversations", h.requireAuth(h.handleWhatsAppConversationsList))
 	h.mux.HandleFunc("POST /api/whatsapp/conversations", h.requireAuth(h.handleWhatsAppConversationStart))

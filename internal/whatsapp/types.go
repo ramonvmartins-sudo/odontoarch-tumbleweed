@@ -30,8 +30,11 @@ type Message struct {
 
 // ConnectionStatus espelha o retorno de GET /status do sidecar.
 type ConnectionStatus struct {
-	Status string `json:"status"` // connecting | qr | connected | disconnected | unavailable
+	Status string `json:"status"` // connecting | qr | connected | disconnected | unavailable | offline
 	Phone  string `json:"phone,omitempty"`
+	// Reason explica por que não está conectado (vem do sidecar, ou do app
+	// quando o sidecar não responde).
+	Reason string `json:"reason,omitempty"`
 }
 
 var (

@@ -66,6 +66,12 @@
     gap: 0.5rem;
 }
 
+.configuracoes-whatsapp-acoes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
 .configuracoes-whatsapp-qr {
     width: 220px;
     height: 220px;

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -57,6 +58,20 @@ type sidecar struct {
 	cmd     *exec.Cmd
 	stopped bool
 	stopCh  chan struct{}
+
+	// Estado para a tela explicar por que o WhatsApp não responde.
+	running     bool      // processo do sidecar no ar agora
+	portBusy    bool      // porta ocupada por outro programa
+	lastExitErr string    // erro da última queda inesperada
+	nextTry     time.Time // quando é a próxima tentativa de subir
+
+	// restartCh acorda o loop na hora (botão "Reiniciar serviço");
+	// restarting marca que a queda seguinte foi pedida; wipeSession apaga
+	// a sessão salva antes de subir de novo ("gerar novo QR" com o sidecar
+	// fora do ar).
+	restartCh   chan struct{}
+	restarting  bool
+	wipeSession bool
 }
 
 // Atrasos entre tentativas de subir o sidecar. Uma queda logo depois de
@@ -161,9 +176,12 @@ func (s *sidecar) runLoop(ctx context.Context) {
 		// fechou de repente (crash) e deixou o filho vivo: esse é encerrado
 		// aqui. Se a porta continuar ocupada (outro programa), não sobe o
 		// Node e tenta de novo mais tarde, com um aviso só no log.
+		s.maybeWipeSession()
+
 		if !portFree(s.listenPort()) {
 			s.killOrphanSidecars()
 			if !waitPortFree(s.listenPort(), 3*time.Second) {
+				s.setState(func() { s.portBusy = true; s.nextTry = time.Now().Add(delay) })
 				if !portBusyLogged {
 					log.Printf("whatsapp: porta 127.0.0.1:%d ocupada por outro programa; o WhatsApp fica desligado até ela liberar (nova tentativa em %s, depois a cada até %s)", s.listenPort(), delay, sidecarRetryMax)
 					portBusyLogged = true
@@ -179,9 +197,11 @@ func (s *sidecar) runLoop(ctx context.Context) {
 			log.Printf("whatsapp: porta 127.0.0.1:%d liberada, subindo o sidecar", s.listenPort())
 			portBusyLogged = false
 		}
+		s.setState(func() { s.portBusy = false })
 
 		started := time.Now()
 		err := s.runOnce(ctx)
+		s.setState(func() { s.running = false })
 
 		// Parada pedida pelo app (stop() mata o processo ao fechar, ou o
 		// contexto foi cancelado): o "exit status 1" que vem daí é esperado
@@ -190,13 +210,25 @@ func (s *sidecar) runLoop(ctx context.Context) {
 			return
 		}
 
+		s.mu.Lock()
+		requested := s.restarting
+		s.restarting = false
+		s.mu.Unlock()
+		if requested {
+			log.Printf("whatsapp: sidecar reiniciado a pedido")
+			delay = sidecarRetryMin
+			continue
+		}
+
 		if err != nil {
 			log.Printf("whatsapp: sidecar encerrou com erro: %v", err)
+			s.setState(func() { s.lastExitErr = err.Error() })
 		}
 
 		if time.Since(started) >= sidecarStableTime {
 			delay = sidecarRetryMin
 		}
+		s.setState(func() { s.nextTry = time.Now().Add(delay) })
 		log.Printf("whatsapp: reiniciando sidecar em %s", delay)
 		if !s.sleep(ctx, delay) {
 			return
@@ -243,6 +275,94 @@ func (s *sidecar) sleep(ctx context.Context, d time.Duration) bool {
 		return false
 	case <-s.stopChan():
 		return false
+	case <-s.wakeChan():
+		return !s.isStopped() && ctx.Err() == nil
+	}
+}
+
+func (s *sidecar) setState(fn func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fn()
+}
+
+func (s *sidecar) wakeChan() chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.restartCh == nil {
+		s.restartCh = make(chan struct{}, 1)
+	}
+	return s.restartCh
+}
+
+// restart derruba o processo do sidecar (se estiver no ar) e faz o loop
+// subir de novo na hora, sem esperar o atraso entre tentativas.
+func (s *sidecar) restart(wipeSession bool) error {
+	if !s.available {
+		return ErrUnavailable
+	}
+	wake := s.wakeChan()
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return errors.New("o app está fechando")
+	}
+	if wipeSession {
+		s.wipeSession = true
+	}
+	cmd := s.cmd
+	killed := false
+	if s.running && cmd != nil && cmd.Process != nil {
+		s.restarting = true
+		killed = cmd.Process.Kill() == nil
+	}
+	s.lastExitErr = ""
+	s.mu.Unlock()
+	if !killed {
+		// Fora do ar (esperando a próxima tentativa): acorda o loop agora.
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
+	return nil
+}
+
+// maybeWipeSession apaga a sessão salva do WhatsApp quando pedido, com o
+// sidecar fora do ar (o próximo início gera QR novo).
+func (s *sidecar) maybeWipeSession() {
+	s.mu.Lock()
+	wipe := s.wipeSession
+	s.wipeSession = false
+	s.mu.Unlock()
+	if !wipe || s.sessionDir == "" {
+		return
+	}
+	if err := os.RemoveAll(s.sessionDir); err != nil {
+		log.Printf("whatsapp: não consegui apagar a sessão salva: %v", err)
+		return
+	}
+	_ = os.MkdirAll(s.sessionDir, 0o700)
+	log.Printf("whatsapp: sessão salva apagada; o próximo início gera QR novo")
+}
+
+// offlineReason explica, em português, por que o sidecar não respondeu.
+func (s *sidecar) offlineReason(callErr error) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	wait := ""
+	if d := time.Until(s.nextTry); d > 0 {
+		wait = fmt.Sprintf(" Nova tentativa em %s.", d.Round(time.Second))
+	}
+	switch {
+	case s.portBusy:
+		return fmt.Sprintf("A porta 127.0.0.1:%d, usada pelo serviço do WhatsApp, está ocupada por outro programa.%s Reiniciar o computador costuma resolver.", s.listenPort(), wait)
+	case s.running:
+		return "O serviço do WhatsApp está iniciando ou não respondeu. Se continuar assim, use Reiniciar serviço."
+	case s.lastExitErr != "":
+		return fmt.Sprintf("O serviço do WhatsApp parou (%s).%s Os detalhes estão no log do dia.", s.lastExitErr, wait)
+	default:
+		return fmt.Sprintf("O serviço do WhatsApp não respondeu (%v).", callErr)
 	}
 }
 
@@ -373,6 +493,7 @@ func (s *sidecar) runOnce(ctx context.Context) error {
 
 	s.mu.Lock()
 	s.cmd = cmd
+	s.running = true
 	s.mu.Unlock()
 
 	return cmd.Wait()

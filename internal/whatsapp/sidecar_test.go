@@ -267,3 +267,85 @@ func TestSidecarOrfaoEncerradoAntesDeSubir(t *testing.T) {
 		t.Fatalf("depois de encerrar o antigo, a porta não deveria ficar ocupada:\n%s", out)
 	}
 }
+
+// "Reiniciar serviço": derruba o sidecar no ar e sobe outro na hora, sem
+// registrar a queda como erro.
+func TestSidecarRestartSobeDeNovo(t *testing.T) {
+	buf := capturaLog(t)
+	s := sidecarFalso(t, "dorme")
+	done := rodaLoop(s)
+	esperaSubir(t, s, buf)
+	s.mu.Lock()
+	primeiro := s.cmd.Process.Pid
+	s.mu.Unlock()
+
+	if err := s.restart(false); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		s.mu.Lock()
+		pid := 0
+		if s.cmd != nil && s.cmd.Process != nil && s.running {
+			pid = s.cmd.Process.Pid
+		}
+		s.mu.Unlock()
+		if pid != 0 && pid != primeiro {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("sidecar não subiu de novo depois do restart:\n%s", buf.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	s.stop()
+	esperaFim(t, done)
+	out := buf.String()
+	if !strings.Contains(out, "reiniciado a pedido") || strings.Contains(out, "encerrou com erro") {
+		t.Fatalf("restart pedido não deveria ir para o log como erro:\n%s", out)
+	}
+}
+
+// "Desconectar e gerar novo QR" com o sidecar fora do ar: apaga a sessão
+// salva antes de subir de novo, e a espera entre tentativas é interrompida.
+func TestSidecarRestartApagaSessao(t *testing.T) {
+	buf := capturaLog(t)
+	s := sidecarFalso(t, "falha")
+	s.sessionDir = t.TempDir()
+	if err := os.WriteFile(s.sessionDir+"/creds.json", []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := rodaLoop(s)
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(buf.String(), "reiniciando sidecar") {
+		if time.Now().After(deadline) {
+			t.Fatalf("queda não registrada:\n%s", buf.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := s.restart(true); err != nil {
+		t.Fatal(err)
+	}
+	for !strings.Contains(buf.String(), "sessão salva apagada") {
+		if time.Now().After(deadline) {
+			t.Fatalf("sessão não foi apagada a tempo (antes do atraso de 3s acabar?):\n%s", buf.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	s.stop()
+	esperaFim(t, done)
+	if _, err := os.Stat(s.sessionDir + "/creds.json"); !os.IsNotExist(err) {
+		t.Fatalf("creds.json deveria ter sido apagado (err=%v)", err)
+	}
+}
+
+func TestOfflineReason(t *testing.T) {
+	s := &sidecar{port: 8421, portBusy: true}
+	if r := s.offlineReason(nil); !strings.Contains(r, "ocupada por outro programa") {
+		t.Fatalf("motivo da porta ocupada: %q", r)
+	}
+	s = &sidecar{lastExitErr: "exit status 1"}
+	if r := s.offlineReason(nil); !strings.Contains(r, "parou (exit status 1)") {
+		t.Fatalf("motivo da queda: %q", r)
+	}
+}

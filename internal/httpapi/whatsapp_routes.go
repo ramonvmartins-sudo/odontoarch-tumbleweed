@@ -42,6 +42,34 @@ func (h *Handler) handleWhatsAppLogout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// handleWhatsAppRestart derruba e sobe de novo o serviço do WhatsApp
+// (botão "Reiniciar serviço").
+func (h *Handler) handleWhatsAppRestart(w http.ResponseWriter, r *http.Request) {
+	if err := h.deps.WhatsApp.Restart(); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, whatsapp.ErrUnavailable) {
+			status = http.StatusServiceUnavailable
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleWhatsAppReset desconecta e gera QR novo (botão "Desconectar e gerar
+// novo QR"), mesmo com o serviço do WhatsApp fora do ar.
+func (h *Handler) handleWhatsAppReset(w http.ResponseWriter, r *http.Request) {
+	if err := h.deps.WhatsApp.ResetSession(); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, whatsapp.ErrUnavailable) {
+			status = http.StatusServiceUnavailable
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *Handler) handleWhatsAppConversationsList(w http.ResponseWriter, r *http.Request) {
 	list, err := h.deps.WhatsApp.ListConversations()
 	if err != nil {
