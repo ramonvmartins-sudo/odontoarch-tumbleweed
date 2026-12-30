@@ -145,6 +145,7 @@ func main() {
 		log.Fatalf("erro ao preparar diretório de dados: %v", err)
 	}
 	updaterSvc := updater.NewService(conn, dataDir, applog.Path())
+	updaterSvc.SetBeforeInstall(whatsappSvc.KillOrphanSidecars)
 	remoteDocsSvc := remotedocs.NewService(conn, documentsSvc)
 
 	if *seedFlag {

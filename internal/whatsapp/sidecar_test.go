@@ -176,13 +176,14 @@ func TestFindOrphanSidecars(t *testing.T) {
 		{PID: 500, PPID: 1, Name: "node"},                          // outro programa: nunca
 		{PID: 600, PPID: 700, Name: "odontoarch-whatsapp-sidecar"}, // filho desta execução
 		{PID: 700, PPID: 1, Name: "odontoarch"},
+		{PID: 800, PPID: 1, Name: "odontoarch-whatsapp-sidecar.old"}, // rodando do arquivo renomeado: órfão
 	}
 	got := findOrphanSidecars(procs, "odontoarch-whatsapp-sidecar", "odontoarch", 700)
 	var pids []int
 	for _, p := range got {
 		pids = append(pids, p.PID)
 	}
-	if fmt.Sprint(pids) != "[200 300 400]" {
+	if fmt.Sprint(pids) != "[200 300 400 800]" {
 		t.Fatalf("órfãos errados: %v", pids)
 	}
 }

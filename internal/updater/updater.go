@@ -80,10 +80,19 @@ type Service struct {
 	workDir string // <DataDir>/update
 	logDir  string // pasta fixa de logs (applog.Dir)
 
+	// beforeInstall roda antes de trocar os executáveis; o main liga aqui
+	// a limpeza de sidecar do WhatsApp que sobrou de um crash (ele prende o
+	// .exe.old da troca anterior). Pode ser nil.
+	beforeInstall func()
+
 	mu      sync.Mutex
 	status  Status
 	running bool
 }
+
+// SetBeforeInstall registra o que fazer logo antes de trocar os
+// executáveis.
+func (s *Service) SetBeforeInstall(fn func()) { s.beforeInstall = fn }
 
 func NewService(db *sql.DB, dataDir, logDir string) *Service {
 	s := &Service{db: db, workDir: filepath.Join(dataDir, "update"), logDir: logDir}
@@ -213,8 +222,14 @@ func (s *Service) CheckAndUpdate(ctx context.Context) error {
 	buildLogPath := filepath.Join(s.logDir, fmt.Sprintf("atualizacao-%s-%s.log", rel.TagName, time.Now().Format("20060102-150405")))
 	s.setStatus(func(st *Status) { st.BuildLog = buildLogPath })
 	if err := s.buildAndInstall(ctx, rel, buildLogPath); err != nil {
-		log.Printf("atualização: falhou (detalhes em %s): %v", buildLogPath, err)
-		return fail(fmt.Errorf("%w (detalhes em %s)", err, buildLogPath))
+		// O resumo dos passos já foi para o log do dia (ver buildAndInstall);
+		// só aponta para o log da compilação se ele existe de fato.
+		if _, statErr := os.Stat(buildLogPath); statErr == nil {
+			log.Printf("atualização: falhou (detalhes em %s): %v", buildLogPath, err)
+			return fail(fmt.Errorf("%w (detalhes em %s)", err, buildLogPath))
+		}
+		log.Printf("atualização: falhou (log da compilação %s não foi criado): %v", buildLogPath, err)
+		return fail(fmt.Errorf("%w (detalhes no log do dia em %s)", err, s.logDir))
 	}
 
 	log.Printf("atualização: versão %s instalada; vale ao reabrir o app", rel.TagName)
@@ -225,16 +240,40 @@ func (s *Service) CheckAndUpdate(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) buildAndInstall(ctx context.Context, rel release, buildLogPath string) error {
-	if err := os.MkdirAll(s.workDir, 0o700); err != nil {
-		return fmt.Errorf("criar pasta de trabalho: %w", err)
+func (s *Service) buildAndInstall(ctx context.Context, rel release, buildLogPath string) (retErr error) {
+	if s.logDir != "" {
+		_ = os.MkdirAll(s.logDir, 0o755)
 	}
 	logFile, err := os.OpenFile(buildLogPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
-		return fmt.Errorf("criar log da compilação: %w", err)
+		log.Printf("atualização: não consegui criar o log da compilação %s: %v", buildLogPath, err)
+		logFile = nil
 	}
-	defer logFile.Close()
-	logf := func(format string, a ...any) { fmt.Fprintf(logFile, format+"\n", a...) }
+	// Cada passo vai para o log da compilação e também para o log do dia,
+	// para os detalhes não dependerem só de um arquivo.
+	logf := func(format string, a ...any) {
+		msg := fmt.Sprintf(format, a...)
+		if logFile != nil {
+			fmt.Fprintln(logFile, msg)
+		}
+		log.Printf("atualização: %s", msg)
+	}
+	defer func() {
+		if retErr != nil {
+			logf("== erro: %v", retErr)
+		}
+		if logFile != nil {
+			_ = logFile.Sync()
+			_ = logFile.Close()
+		}
+	}()
+	var buildOut io.Writer = io.Discard
+	if logFile != nil {
+		buildOut = logFile
+	}
+	if err := os.MkdirAll(s.workDir, 0o700); err != nil {
+		return fmt.Errorf("criar pasta de trabalho: %w", err)
+	}
 
 	installDir, err := installDir()
 	if err != nil {
@@ -277,8 +316,8 @@ func (s *Service) buildAndInstall(ctx context.Context, rel release, buildLogPath
 	cmd := exec.CommandContext(buildCtx, wails, args...)
 	cmd.Dir = srcDir
 	cmd.Env = env
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
+	cmd.Stdout = buildOut
+	cmd.Stderr = buildOut
 	hideWindow(cmd)
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("compilação falhou: %w", err)
@@ -306,10 +345,13 @@ func (s *Service) buildAndInstall(ctx context.Context, rel release, buildLogPath
 	}
 
 	logf("== instalando em %s", installDir)
+	if s.beforeInstall != nil {
+		s.beforeInstall()
+	}
 	if err := replaceFiles(installDir, map[string]string{
 		exeName("odontoarch"):                  newMain,
 		exeName("odontoarch-whatsapp-sidecar"): newSidecar,
-	}); err != nil {
+	}, logf, s.beforeInstall); err != nil {
 		return fmt.Errorf("instalar: %w", err)
 	}
 	logf("== ok")
@@ -599,45 +641,102 @@ func checkWritable(dir string) error {
 	return os.Remove(name)
 }
 
+// Trocas de arquivo passam por aqui para os testes simularem arquivo preso.
+var (
+	removeFile = os.Remove
+	renameFile = os.Rename
+)
+
+// Tentativas para remover/renomear: no Windows, antivírus e indexador
+// prendem um .exe por instantes logo depois de escrito ou executado.
+const (
+	fileRetries    = 6
+	fileRetryDelay = 500 * time.Millisecond
+)
+
+func retryFileOp(op func() error) error {
+	var err error
+	for i := 0; i < fileRetries; i++ {
+		if err = op(); err == nil {
+			return nil
+		}
+		if i < fileRetries-1 {
+			time.Sleep(fileRetryDelay)
+		}
+	}
+	return err
+}
+
+// freeOldName devolve um nome livre para guardar o arquivo atual. O normal
+// é dst+".old"; se o .old da troca anterior ainda está preso (no Windows,
+// um sidecar do WhatsApp que sobrou de um crash continua rodando a partir
+// dele), chama onLocked (que encerra esse sidecar), tenta de novo e, se
+// continuar preso, usa dst+".old-<data>", que cleanupOldBinaries apaga
+// depois.
+func freeOldName(dst string, logf func(string, ...any), onLocked func()) string {
+	old := dst + ".old"
+	if _, err := os.Stat(old); err != nil {
+		return old
+	}
+	if err := removeFile(old); err == nil {
+		return old
+	} else {
+		logf("== %s preso (%v); tentando liberar", filepath.Base(old), err)
+	}
+	if onLocked != nil {
+		onLocked()
+	}
+	if err := retryFileOp(func() error { return removeFile(old) }); err == nil {
+		return old
+	}
+	alt := fmt.Sprintf("%s.old-%s", dst, time.Now().Format("20060102-150405.000000000"))
+	logf("== %s continua preso; o atual vai para %s", filepath.Base(old), filepath.Base(alt))
+	return alt
+}
+
 // replaceFiles troca cada arquivo de destino pelo novo. O arquivo atual é
 // renomeado para .old (no Windows não dá para sobrescrever um .exe em
 // execução, mas dá para renomeá-lo) e apagado no próximo início do app. Se
 // algo falhar no meio, o que já foi trocado volta ao original.
-func replaceFiles(dir string, files map[string]string) error {
+func replaceFiles(dir string, files map[string]string, logf func(string, ...any), onLocked func()) error {
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
 	type done struct{ dst, old string }
 	var swapped []done
 	rollback := func() {
 		for _, d := range swapped {
-			_ = os.Remove(d.dst)
-			_ = os.Rename(d.old, d.dst)
+			_ = removeFile(d.dst)
+			_ = renameFile(d.old, d.dst)
 		}
 	}
 	for name, src := range files {
 		dst := filepath.Join(dir, name)
 		tmp := dst + ".new"
+		_ = removeFile(tmp)
 		if err := copyFile(src, tmp); err != nil {
 			rollback()
 			return err
 		}
-		old := dst + ".old"
-		_ = os.Remove(old)
+		old := freeOldName(dst, logf, onLocked)
 		hadOld := false
 		if _, err := os.Stat(dst); err == nil {
-			if err := os.Rename(dst, old); err != nil {
-				_ = os.Remove(tmp)
+			if err := retryFileOp(func() error { return renameFile(dst, old) }); err != nil {
+				_ = removeFile(tmp)
 				rollback()
 				return err
 			}
 			hadOld = true
 		}
-		if err := os.Rename(tmp, dst); err != nil {
+		if err := retryFileOp(func() error { return renameFile(tmp, dst) }); err != nil {
 			if hadOld {
-				_ = os.Rename(old, dst)
+				_ = renameFile(old, dst)
 			}
-			_ = os.Remove(tmp)
+			_ = removeFile(tmp)
 			rollback()
 			return err
 		}
+		logf("== %s trocado", name)
 		if hadOld {
 			swapped = append(swapped, done{dst: dst, old: old})
 		}
@@ -669,6 +768,10 @@ func cleanupOldBinaries() {
 	}
 	for _, name := range []string{exeName("odontoarch"), exeName("odontoarch-whatsapp-sidecar")} {
 		_ = os.Remove(filepath.Join(dir, name+".old"))
+		olds, _ := filepath.Glob(filepath.Join(dir, name+".old-*"))
+		for _, o := range olds {
+			_ = os.Remove(o)
+		}
 	}
 }
 

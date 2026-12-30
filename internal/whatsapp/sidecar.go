@@ -288,7 +288,7 @@ func findOrphanSidecars(procs []procInfo, sidecarName, appName string, selfPID i
 	}
 	var orphans []procInfo
 	for _, p := range procs {
-		if p.PID == selfPID || !sameExeName(p.Name, sidecarName) {
+		if p.PID == selfPID || !isSidecarName(p.Name, sidecarName) {
 			continue
 		}
 		if p.PPID == selfPID {
@@ -300,6 +300,16 @@ func findOrphanSidecars(procs []procInfo, sidecarName, appName string, selfPID i
 		orphans = append(orphans, p)
 	}
 	return orphans
+}
+
+// isSidecarName aceita também o nome que o atualizador dá ao executável
+// antigo (.old, .old-<data>), caso o sistema mostre o nome atual do arquivo.
+func isSidecarName(name, sidecarName string) bool {
+	if sameExeName(name, sidecarName) || sameExeName(name, sidecarName+".old") {
+		return true
+	}
+	prefix := sidecarName + ".old-"
+	return len(name) > len(prefix) && sameExeName(name[:len(prefix)], prefix)
 }
 
 func sameExeName(a, b string) bool {
